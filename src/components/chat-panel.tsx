@@ -28,6 +28,7 @@ import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
 import { fetchSession, createSession } from './session-sidebar'
 import { useKeyboardShortcuts } from '@/hooks/use-keyboard-shortcuts'
+import { QuickStatsBar } from './quick-stats-bar'
 
 interface UploadFile {
   file: File
@@ -341,6 +342,7 @@ export function ChatPanel() {
         title={currentSession.title}
         onShowShortcuts={() => setShowShortcuts(true)}
       />
+      <QuickStatsBar sessionId={currentSession.id} />
 
       {/* Messages */}
       <div ref={scrollRef} className="flex-1 overflow-y-auto">

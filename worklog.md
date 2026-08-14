@@ -283,3 +283,68 @@ Unresolved Issues / Risks:
 - Regenerate creates a new message pair rather than replacing the old one — could implement message replacement in a future iteration
 - Dashboard confidence could show a trend over time (sparkline) with more data
 - Next steps: add extraction editing/correction UI, cross-session comparison, OCR for scanned PDFs, export dashboard as PDF report, message editing
+
+---
+Task ID: 11
+Agent: Cron Review (webDevReview)
+Task: Fix dashboard confidence, add quick stats bar, document viewer with search, clickable citations, upgrade analyze route to advanced extraction
+
+Work Log:
+- **QA Testing**: Ran comprehensive agent-browser testing. Verified the agent flow, dark mode, search, and dashboard all work. Identified the known dashboard confidence=0% issue (older analyses lack extractionMeta). Also noted the /analyze API route was still using the legacy analyzeTender function instead of the new runFullExtraction with confidence scoring.
+- **Bug Fix: Dashboard Confidence Calculation** (`src/app/api/stats/route.ts`):
+  - Added fallback: when extractionMeta.averageConfidence is missing, compute from per-bidder overallConfidence values
+  - This ensures older analyses still contribute to the average confidence
+- **Upgrade: Analyze API Route** (`src/app/api/sessions/[id]/analyze/route.ts`):
+  - Replaced legacy `analyzeTender` with `runFullExtraction` from extraction.ts
+  - Now produces full rich extraction data: extractionMeta (method, passes, averageConfidence, gaps), per-bidder overallConfidence, normalized prices/scores, key terms with categories
+  - Converts to legacy format only for Excel generation compatibility
+  - Verified: new analysis produces 96% confidence with method "schema-driven-multi-pass"
+- **New Feature: Quick Stats Bar** (`src/components/quick-stats-bar.tsx`):
+  - Compact horizontal bar below the chat header showing: Documents, Bidders, Analyses, Confidence
+  - Colored icons (rose/cyan/amber/emerald) matching the dashboard theme
+  - Loading skeleton state
+  - Fetches session data and computes stats client-side
+  - Confidence uses the same fallback logic as the dashboard API
+- **New Feature: Document Viewer** (`src/components/document-viewer.tsx`):
+  - Full-screen modal that displays document text page by page
+  - Search within document with highlighted matches (yellow <mark> tags)
+  - Search results list showing snippets with page numbers
+  - Page navigation (previous/next buttons, page counter)
+  - Click any search result to jump to that page
+  - Triggered by clicking document filename or icon in the Documents tab
+- **New Feature: Clickable Citations** (updated `src/components/agent-message-renderer.tsx`):
+  - Citation badges are now clickable buttons that open the document viewer at the cited page
+  - Uses custom event ('open-doc-viewer') dispatched on window
+  - page.tsx listens for the event and opens the DocumentViewer with the correct docId, filename, and page
+  - Added docViewer state to the Zustand store (open, docId, docFilename, initialPage)
+- **Bug Fix: React Effect setState Lint Errors**:
+  - Fixed "Calling setState synchronously within an effect" errors in document-viewer.tsx and quick-stats-bar.tsx
+  - Moved setLoading(true) out of effect body, used cancellation pattern instead
+- **Document Card Improvements** (updated `src/components/document-card.tsx`):
+  - File icon is now clickable (opens document viewer)
+  - Filename is clickable (opens document viewer)
+  - Added "View" button (Eye icon) in the action area
+  - Hover effects on icon (scale-105) and filename (text-teal-600)
+
+Stage Summary:
+- ✅ Dashboard confidence fix verified: new analysis produces 96% confidence, stats API returns 0.96
+- ✅ Analyze route upgraded: new analyses now use advanced multi-pass extraction with full confidence data
+- ✅ Quick stats bar verified: VLM confirmed "Documents: 1, Bidders: 6, Analyses: 2, Confidence: 96%" with colored icons
+- ✅ Document viewer verified: opens with full text, page navigation, search with 2 highlighted matches for "AquaBuild"
+- ✅ Clickable citations: 3 citation badges found, each opens document viewer at the cited page
+- ✅ No console errors
+- ✅ ESLint passes with zero errors
+- ✅ Server stable on port 3000
+
+Current Project Status:
+- TenderMind AI now has:
+  - Advanced multi-pass extraction with confidence scoring (now used by both the agent and the /analyze API)
+  - Quick stats bar showing live session metrics
+  - Full document viewer with search and page navigation
+  - Clickable page citations that jump to the source document
+  - All previous features: dark mode, dashboard, session search, keyboard shortcuts, drag-and-drop, comparison, copy/regenerate, timestamps
+
+Unresolved Issues / Risks:
+- Older analyses (created before this round) still lack the rich extraction data — they show confidence as "—" in the quick stats bar. Users can re-run analysis to get the full data.
+- Document viewer shows text only (no PDF rendering) — sufficient for text-based PDFs/DOCX/TXT but not for scanned/image PDFs
+- Next steps: add PDF page image rendering via VLM, cross-session comparison, extraction editing UI, export dashboard as PDF, message editing

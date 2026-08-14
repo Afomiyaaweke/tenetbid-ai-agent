@@ -120,6 +120,13 @@ export interface FullSession {
   artifacts: ArtifactItem[]
 }
 
+interface DocViewerState {
+  open: boolean
+  docId: string | null
+  docFilename: string | null
+  initialPage?: number
+}
+
 interface AppState {
   sessions: SessionSummary[]
   currentSession: FullSession | null
@@ -128,6 +135,7 @@ interface AppState {
   rightPanelTab: 'documents' | 'analysis' | 'artifacts'
   sidebarOpen: boolean
   rightPanelOpen: boolean
+  docViewer: DocViewerState
 
   setSessions: (s: SessionSummary[]) => void
   setCurrentSession: (s: FullSession | null) => void
@@ -137,6 +145,8 @@ interface AppState {
   setRightPanelTab: (t: 'documents' | 'analysis' | 'artifacts') => void
   setSidebarOpen: (b: boolean) => void
   setRightPanelOpen: (b: boolean) => void
+  openDocViewer: (docId: string, docFilename: string, page?: number) => void
+  closeDocViewer: () => void
 }
 
 function emptyStreamingMessage(): StreamingMessage {
@@ -159,6 +169,7 @@ export const useAppStore = create<AppState>((set) => ({
   rightPanelTab: 'documents',
   sidebarOpen: true,
   rightPanelOpen: true,
+  docViewer: { open: false, docId: null, docFilename: null },
 
   setSessions: (sessions) => set({ sessions }),
   setCurrentSession: (currentSession) => set({ currentSession }),
@@ -247,4 +258,8 @@ export const useAppStore = create<AppState>((set) => ({
   setRightPanelTab: (rightPanelTab) => set({ rightPanelTab }),
   setSidebarOpen: (sidebarOpen) => set({ sidebarOpen }),
   setRightPanelOpen: (rightPanelOpen) => set({ rightPanelOpen }),
+  openDocViewer: (docId, docFilename, page) =>
+    set({ docViewer: { open: true, docId, docFilename, initialPage: page } }),
+  closeDocViewer: () =>
+    set({ docViewer: { open: false, docId: null, docFilename: null } }),
 }))

@@ -1,8 +1,8 @@
 'use client'
 
 import { useState } from 'react'
-import { FileText, FileSpreadsheet, FileType, File, ChevronDown, ChevronRight, Trash2, Loader2, FileCheck } from 'lucide-react'
-import { DocumentItem } from '@/lib/store'
+import { FileText, FileSpreadsheet, FileType, File, ChevronDown, ChevronRight, Trash2, Loader2, FileCheck, Eye } from 'lucide-react'
+import { DocumentItem, useAppStore } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -36,16 +36,27 @@ export function DocumentCard({
 }) {
   const [expanded, setExpanded] = useState(false)
   const Icon = iconMap[doc.filetype] || File
+  const openDocViewer = useAppStore((s) => s.openDocViewer)
 
   return (
     <div className="group rounded-lg border border-border bg-card hover:shadow-sm transition-shadow">
       <div className="flex items-start gap-2 p-3">
-        <div className={cn('rounded-md p-1.5', categoryColors[doc.category] || 'bg-muted text-muted-foreground')}>
+        <button
+          onClick={() => openDocViewer(doc.id, doc.filename)}
+          className={cn('rounded-md p-1.5 shrink-0 hover:scale-105 transition-transform', categoryColors[doc.category] || 'bg-muted text-muted-foreground')}
+          title="View document"
+        >
           <Icon className="h-4 w-4" />
-        </div>
+        </button>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">
-            <p className="text-sm font-medium truncate text-foreground">{doc.filename}</p>
+            <button
+              onClick={() => openDocViewer(doc.id, doc.filename)}
+              className="text-sm font-medium truncate text-foreground hover:text-teal-600 transition-colors text-left"
+              title="View document"
+            >
+              {doc.filename}
+            </button>
           </div>
           <div className="flex items-center gap-1.5 mt-1 flex-wrap">
             <Badge variant="outline" className="text-[10px] py-0 px-1.5 h-4">
@@ -72,6 +83,15 @@ export function DocumentCard({
           </div>
         </div>
         <div className="flex flex-col gap-1">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity"
+            onClick={() => openDocViewer(doc.id, doc.filename)}
+            title="View document"
+          >
+            <Eye className="h-3 w-3 text-muted-foreground hover:text-teal-500" />
+          </Button>
           {onDelete && (
             <Button
               variant="ghost"

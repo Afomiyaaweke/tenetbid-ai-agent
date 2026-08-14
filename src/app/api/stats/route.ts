@@ -52,6 +52,16 @@ export async function GET() {
       if (data.extractionMeta?.averageConfidence !== undefined) {
         totalConfidence += data.extractionMeta.averageConfidence
         confidenceCount++
+      } else if (Array.isArray(data.submissions) && data.submissions.length > 0) {
+        // Fallback: compute from per-bidder overallConfidence
+        const bidderConfidences = data.submissions
+          .map((s: any) => s.overallConfidence)
+          .filter((c: any) => typeof c === 'number' && c > 0)
+        if (bidderConfidences.length > 0) {
+          const avg = bidderConfidences.reduce((a: number, b: number) => a + b, 0) / bidderConfidences.length
+          totalConfidence += avg
+          confidenceCount++
+        }
       }
     } catch {}
   })

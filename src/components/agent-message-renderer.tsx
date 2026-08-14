@@ -351,10 +351,22 @@ export function AgentMessageRenderer({ msg, onRegenerate }: { msg: AgentMessage;
       {msg.citations.length > 0 && msg.done && (
         <div className="flex items-center gap-1.5 flex-wrap mt-2 pt-2 border-t border-border/60">
           <span className="text-[10px] text-muted-foreground">Cited pages:</span>
-          {[...new Set(msg.citations.map((c) => `${c.filename} p.${c.page}`))].map((c, i) => (
-            <Badge key={i} variant="secondary" className="text-[10px] h-4 px-1.5 bg-teal-100 text-teal-700 dark:bg-teal-900/40 dark:text-teal-300">
-              {c}
-            </Badge>
+          {[...new Map(msg.citations.map((c) => [`${c.docId}:${c.page}`, c])).values()].map((c, i) => (
+            <button
+              key={i}
+              onClick={() => {
+                // Dispatch a custom event to open the document viewer
+                window.dispatchEvent(
+                  new CustomEvent('open-doc-viewer', {
+                    detail: { docId: c.docId, filename: c.filename, page: parseInt(c.page) || 1 },
+                  })
+                )
+              }}
+              className="inline-flex items-center gap-0.5 text-[10px] h-4 px-1.5 rounded-full bg-teal-100 text-teal-700 dark:bg-teal-900/40 dark:text-teal-300 hover:bg-teal-200 dark:hover:bg-teal-900/60 transition-colors cursor-pointer"
+              title={`View ${c.filename} page ${c.page}`}
+            >
+              {c.filename} p.{c.page}
+            </button>
           ))}
         </div>
       )}

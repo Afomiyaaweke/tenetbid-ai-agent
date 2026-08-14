@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
-import { analyzeTender, exportTenderAnalysisToExcel, artifactPath, artifactPublicUrl } from '@/lib/agent'
+import { exportTenderAnalysisToExcel, artifactPath, artifactPublicUrl } from '@/lib/agent'
+import { runFullExtraction } from '@/lib/extraction'
 
 export const runtime = 'nodejs'
 export const maxDuration = 300
@@ -35,42 +36,73 @@ export async function POST(
       category: d.category,
     }))
 
-    const analysis = await analyzeTender(agentDocs)
+    // Use the advanced multi-pass extraction with confidence scoring
+    const extractionResult = await runFullExtraction(agentDocs)
 
-    // Save analysis record
+    // Save analysis record with the full rich extraction data
     const analysisRecord = await db.analysis.create({
       data: {
         sessionId,
         type: 'tender_review',
-        title: analysis.tenderTitle || session.title,
-        content: JSON.stringify(analysis),
+        title: extractionResult.tenderTitle || session.title,
+        content: JSON.stringify(extractionResult),
       },
     })
+
+    // Convert to legacy format for Excel generation
+    const legacyResult = {
+      tenderTitle: extractionResult.tenderTitle,
+      tenderInfo: Object.fromEntries(
+        Object.entries(extractionResult.tenderInfo)
+          .filter(([_, v]) => v && typeof v === 'object' && 'value' in v)
+          .map(([k, v]: [string, any]) => [k, v.value])
+      ),
+      submissions: extractionResult.submissions.map((b) => ({
+        bidderName: b.bidderName.value,
+        fields: Object.fromEntries(
+          Object.entries(b.fields)
+            .filter(([_, v]) => v && typeof v === 'object' && 'raw' in v)
+            .map(([k, v]: [string, any]) => [k, v.raw])
+        ),
+        sourcePage: b.sourcePage,
+        notes: b.notes,
+      })),
+      keyTerms: extractionResult.keyTerms.map((t) => ({
+        term: t.term,
+        detail: t.detail,
+        sourcePage: t.sourcePage,
+      })),
+      overallSummary: extractionResult.overallSummary,
+    }
 
     // Generate Excel artifact
     const excelFilename = `tender_analysis_${Date.now()}.xlsx`
     const excelPath = artifactPath(sessionId, excelFilename)
-    exportTenderAnalysisToExcel(analysis, excelPath, analysis.tenderTitle || session.title)
+    exportTenderAnalysisToExcel(legacyResult, excelPath, extractionResult.tenderTitle || session.title)
     const excelArtifact = await db.artifact.create({
       data: {
         sessionId,
         type: 'excel',
-        title: `Tender Analysis — ${analysis.tenderTitle || session.title}`,
+        title: `Tender Analysis — ${extractionResult.tenderTitle || session.title}`,
         filename: excelFilename,
         filepath: excelPath,
-        meta: JSON.stringify({ analysisId: analysisRecord.id, rowCount: analysis.submissions.length }),
+        meta: JSON.stringify({
+          analysisId: analysisRecord.id,
+          rowCount: extractionResult.submissions.length,
+          confidence: extractionResult.extractionMeta.averageConfidence,
+        }),
       },
     })
 
     // Update session summary
     await db.session.update({
       where: { id: sessionId },
-      data: { summary: analysis.overallSummary?.slice(0, 500) },
+      data: { summary: extractionResult.overallSummary?.slice(0, 500) },
     })
 
     return NextResponse.json({
       analysis: analysisRecord,
-      analysisData: analysis,
+      analysisData: extractionResult,
       artifact: excelArtifact,
       downloadUrl: artifactPublicUrl(sessionId, excelFilename),
     })

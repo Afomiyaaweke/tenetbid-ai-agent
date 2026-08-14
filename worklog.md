@@ -212,3 +212,74 @@ Unresolved Issues / Risks:
 - The `?` shortcut may conflict with some keyboard layouts — could add a settings toggle
 - No persistence of UI state (sidebar/panel open state) across page reloads
 - Next steps: add extraction editing/correction UI, multi-tender dashboard view, OCR for scanned PDFs, export comparison as PDF
+
+---
+Task ID: 10
+Agent: Cron Review (webDevReview)
+Task: QA testing, dark mode, session search, stats dashboard, message actions (copy/regenerate), timestamps
+
+Work Log:
+- **QA Testing**: Ran comprehensive agent-browser testing. Verified the agent flow works end-to-end: intent classification ("extract" at 80%), planning (2 steps: Search Documents → Tender Extraction), tool execution (both completed successfully), and rich markdown answer with bidder table and 96% confidence. No bugs found in the core flow.
+- **New Feature: Dark Mode Toggle** (`src/components/theme-provider.tsx` + `src/components/theme-toggle.tsx`):
+  - Integrated next-themes ThemeProvider in layout.tsx with attribute="class", defaultTheme="light", enableSystem
+  - ThemeToggle component with dropdown menu (Light/Dark/System options) using Sun/Moon/Monitor icons
+  - Added to sidebar header next to the close button
+  - Smooth icon transitions (sun rotates/scales out, moon rotates/scales in)
+  - Hydration-safe (mounts after client render)
+- **New Feature: Session Search** (updated `src/components/session-sidebar.tsx`):
+  - Search input in sidebar with Search icon, clear button, and real-time filtering
+  - Filters sessions by title OR summary (case-insensitive)
+  - Shows "No sessions match" empty state when no results
+  - Only appears when sessions exist (avoids clutter on first load)
+- **New Feature: Stats Dashboard** (`src/app/api/stats/route.ts` + `src/components/dashboard.tsx`):
+  - New API route aggregating: total sessions, documents, messages, analyses, artifacts, bidders extracted
+  - Computes average confidence across all tender analyses
+  - Groups analyses by type, fetches recent 5 artifacts with session titles
+  - Dashboard modal with 6 stat cards (gradient top borders, colored icons), average confidence progress bar, analysis breakdown, and recent artifacts list
+  - "View Dashboard" button in sidebar footer opens the modal
+  - Loading skeleton state while fetching
+- **New Feature: Message Actions** (updated `src/components/agent-message-renderer.tsx`):
+  - "Copy" button on completed agent messages — copies full answer to clipboard with visual feedback (checkmark + "Copied!" for 2s)
+  - "Regenerate" button — finds the preceding user message and re-sends it to get a fresh response
+  - Action bar appears on hover (opacity-0 → opacity-100 transition) using group-hover/msg
+  - Refactored handleSend to accept optional overrideMessage parameter for regenerate
+- **New Feature: Message Timestamps** (updated `src/components/chat-panel.tsx`):
+  - AgentBubble and UserBubble now display timestamps (HH:MM format) at the bottom of each message
+  - Only shown for completed (non-streaming) messages
+- **Styling Improvements**:
+  - Added group/msg class to AgentBubble for hover-reveal action bar
+  - Gradient top borders on dashboard stat cards
+  - Colored icon backgrounds matching stat type (teal/rose/violet/amber/emerald/cyan)
+  - Loading skeleton animation for dashboard
+  - Smooth transitions on theme toggle icons
+
+Stage Summary:
+- ✅ Dark mode verified: dropdown opens with Light/Dark/System options, dark theme applies correctly
+- ✅ Session search verified: typing "water" filters to 2 matching sessions, clear button works
+- ✅ Dashboard verified: VLM confirmed 6 stat cards (8 Sessions, 4 Documents, 16 Messages, 9 Analyses, 7 Artifacts, 26 Bidders Extracted), confidence bar, recent artifacts
+- ✅ Copy/regenerate buttons verified: "Regenerate" button visible in DOM, action bar on hover
+- ✅ Timestamps verified: displayed on completed messages
+- ✅ No console errors
+- ✅ ESLint passes with zero errors
+- ✅ Stats API returns correct aggregated data
+
+Current Project Status:
+- TenderMind AI is now a fully-featured Claude-style agentic system with:
+  - Multi-pass schema-driven extraction with confidence scoring
+  - Visible reasoning, planning, and tool call cards
+  - Drag-and-drop document upload with categorization
+  - Tender comparison across multiple analyses
+  - Keyboard shortcuts for power users
+  - Copy-to-clipboard for tables, code blocks, and full answers
+  - Dark mode with system preference detection
+  - Session search/filter
+  - Stats dashboard with 6 KPIs and recent artifacts
+  - Message timestamps and regenerate capability
+  - Excel and DOCX artifact generation
+  - Page-cited answers grounded in uploaded documents
+
+Unresolved Issues / Risks:
+- Average confidence shows 0% in dashboard because older analyses (created before the extractionMeta feature) don't have the confidence field stored. New analyses will populate this correctly.
+- Regenerate creates a new message pair rather than replacing the old one — could implement message replacement in a future iteration
+- Dashboard confidence could show a trend over time (sparkline) with more data
+- Next steps: add extraction editing/correction UI, cross-session comparison, OCR for scanned PDFs, export dashboard as PDF report, message editing

@@ -24,6 +24,9 @@ import {
   ExternalLink,
   AlertCircle,
   Lightbulb,
+  Copy,
+  Check,
+  RotateCw,
 } from 'lucide-react'
 import { ToolCall } from '@/lib/store'
 
@@ -260,7 +263,17 @@ export interface AgentMessage {
   done: boolean
 }
 
-export function AgentMessageRenderer({ msg }: { msg: AgentMessage }) {
+export function AgentMessageRenderer({ msg, onRegenerate }: { msg: AgentMessage; onRegenerate?: () => void }) {
+  const [copied, setCopied] = useState(false)
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(msg.answer)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch {}
+  }
+
   return (
     <div className="space-y-1">
       {/* Thinking / Reasoning */}
@@ -288,6 +301,30 @@ export function AgentMessageRenderer({ msg }: { msg: AgentMessage }) {
       {(msg.answer || msg.isAnswering) && (
         <div className="mt-2">
           <MarkdownRenderer content={msg.answer} />
+        </div>
+      )}
+
+      {/* Action bar — only when done */}
+      {msg.done && msg.answer && !msg.isAnswering && (
+        <div className="flex items-center gap-1 mt-2 pt-2 border-t border-border/60 opacity-0 hover:opacity-100 transition-opacity group-hover/msg:opacity-100">
+          <button
+            onClick={handleCopy}
+            className="inline-flex items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground px-1.5 py-0.5 rounded transition-colors"
+            title="Copy answer"
+          >
+            {copied ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
+            {copied ? 'Copied!' : 'Copy'}
+          </button>
+          {onRegenerate && (
+            <button
+              onClick={onRegenerate}
+              className="inline-flex items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground px-1.5 py-0.5 rounded transition-colors"
+              title="Regenerate response"
+            >
+              <RotateCw className="h-3 w-3" />
+              Regenerate
+            </button>
+          )}
         </div>
       )}
 

@@ -1,12 +1,15 @@
 'use client'
 
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useAppStore, SessionSummary } from '@/lib/store'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { Plus, MessageSquare, Trash2, FileStack, Sparkles, X } from 'lucide-react'
+import { Plus, MessageSquare, Trash2, FileStack, Sparkles, X, Search, Activity } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { formatDistanceToNow } from 'date-fns'
+import { ThemeToggle } from './theme-toggle'
+import { Dashboard } from './dashboard'
 
 async function fetchSessions() {
   const res = await fetch('/api/sessions?limit=100')
@@ -45,9 +48,21 @@ export function SessionSidebar() {
     setRightPanelTab,
   } = useAppStore()
 
+  const [searchQuery, setSearchQuery] = useState('')
+  const [showDashboard, setShowDashboard] = useState(false)
+
   useEffect(() => {
     fetchSessions().then(setSessions).catch(console.error)
   }, [setSessions])
+
+  // Filter sessions by search query
+  const filteredSessions = searchQuery.trim()
+    ? sessions.filter(
+        (s) =>
+          s.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          (s.summary || '').toLowerCase().includes(searchQuery.toLowerCase())
+      )
+    : sessions
 
   const handleNew = async () => {
     const s = await createSession()
@@ -85,19 +100,43 @@ export function SessionSidebar() {
               <p className="text-[10px] text-muted-foreground -mt-0.5">Tender Review Agent</p>
             </div>
           </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-7 w-7 lg:hidden"
-            onClick={() => setSidebarOpen(false)}
-          >
-            <X className="h-4 w-4" />
-          </Button>
+          <div className="flex items-center gap-1">
+            <ThemeToggle />
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 lg:hidden"
+              onClick={() => setSidebarOpen(false)}
+            >
+              <X className="h-4 w-4" />
+            </Button>
+          </div>
         </div>
         <Button onClick={handleNew} className="w-full gap-2 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white shadow-sm">
           <Plus className="h-4 w-4" />
           New Tender Review
         </Button>
+        {/* Search input */}
+        {sessions.length > 0 && (
+          <div className="relative mt-2">
+            <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground" />
+            <Input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search sessions..."
+              className="h-8 text-xs pl-7 pr-7"
+            />
+            {searchQuery && (
+              <button
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Sessions list */}
@@ -111,7 +150,15 @@ export function SessionSidebar() {
               </p>
             </div>
           )}
-          {sessions.map((s) => (
+          {sessions.length > 0 && filteredSessions.length === 0 && (
+            <div className="text-center py-8 px-4">
+              <Search className="h-8 w-8 text-muted-foreground/40 mx-auto mb-2" />
+              <p className="text-xs text-muted-foreground">
+                No sessions match "{searchQuery}"
+              </p>
+            </div>
+          )}
+          {filteredSessions.map((s) => (
             <div
               key={s.id}
               role="button"
@@ -162,11 +209,22 @@ export function SessionSidebar() {
       </ScrollArea>
 
       {/* Footer */}
-      <div className="p-3 border-t border-border">
+      <div className="p-3 border-t border-border space-y-2">
+        <Button
+          variant="outline"
+          size="sm"
+          className="w-full gap-1.5 h-7 text-xs"
+          onClick={() => setShowDashboard(true)}
+        >
+          <Activity className="h-3 w-3" />
+          View Dashboard
+        </Button>
         <p className="text-[10px] text-muted-foreground text-center">
           Powered by Z.ai · Tender analysis with page citations
         </p>
       </div>
+
+      {showDashboard && <Dashboard onClose={() => setShowDashboard(false)} />}
     </aside>
   )
 }

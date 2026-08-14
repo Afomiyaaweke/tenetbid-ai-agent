@@ -195,11 +195,12 @@ export function ChatPanel() {
     }
   }
 
-  const handleSend = async () => {
-    if (!currentSession || !input.trim() || isStreaming) return
+  const handleSend = async (overrideMessage?: string) => {
+    const messageText = (overrideMessage ?? input).trim()
+    if (!currentSession || !messageText || isStreaming) return
     if (pendingFiles.length > 0) await uploadFiles()
 
-    const message = input.trim()
+    const message = messageText
     setInput('')
     setIsStreaming(true)
     resetStreamingMessage()
@@ -347,12 +348,21 @@ export function ChatPanel() {
           {messages.length === 0 && (
             <EmptyChatState onAnalyze={() => handleQuickAction('analyze')} hasDocuments={hasDocuments} />
           )}
-          {messages.map((m) =>
+          {messages.map((m, idx) =>
             m.role === 'user' ? (
-              <UserBubble key={m.id} content={m.content} />
+              <UserBubble key={m.id} content={m.content} timestamp={m.createdAt} />
             ) : (
-              <AgentBubble key={m.id}>
-                <AgentMessageRenderer msg={parseSavedMessage(m)} />
+              <AgentBubble key={m.id} timestamp={m.createdAt}>
+                <AgentMessageRenderer
+                  msg={parseSavedMessage(m)}
+                  onRegenerate={() => {
+                    // Find the preceding user message and re-send it
+                    const prevUser = messages.slice(0, idx).reverse().find((x) => x.role === 'user')
+                    if (prevUser) {
+                      handleSend(prevUser.content)
+                    }
+                  }}
+                />
               </AgentBubble>
             )
           )}
@@ -564,20 +574,25 @@ function Header({
   )
 }
 
-function AgentBubble({ children, streaming }: { children: React.ReactNode; streaming?: boolean }) {
+function AgentBubble({ children, streaming, timestamp }: { children: React.ReactNode; streaming?: boolean; timestamp?: string }) {
   return (
-    <div className="flex gap-3">
+    <div className="flex gap-3 group/msg">
       <div className="shrink-0 rounded-full p-2 h-8 w-8 flex items-center justify-center bg-gradient-to-br from-violet-500 to-teal-600 text-white">
         <Brain className="h-4 w-4" />
       </div>
       <div className="flex-1 min-w-0 rounded-xl px-4 py-3 bg-card border border-border">
         {children}
+        {timestamp && !streaming && (
+          <div className="text-[9px] text-muted-foreground mt-1 text-right">
+            {new Date(timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+          </div>
+        )}
       </div>
     </div>
   )
 }
 
-function UserBubble({ content }: { content: string }) {
+function UserBubble({ content, timestamp }: { content: string; timestamp?: string }) {
   return (
     <div className="flex gap-3 flex-row-reverse">
       <div className="shrink-0 rounded-full p-2 h-8 w-8 flex items-center justify-center text-xs font-medium bg-gradient-to-br from-teal-500 to-emerald-600 text-white">

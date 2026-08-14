@@ -1,5 +1,6 @@
 import fs from 'fs'
 import path from 'path'
+import { parsePdf } from './pdf-parser'
 
 export interface PageText {
   page: number
@@ -15,23 +16,8 @@ export interface ParsedDocument {
 /**
  * Parse a PDF file and extract text per page.
  */
-async function parsePdf(filepath: string): Promise<PageText[]> {
-  try {
-    const pdfParse = (await import('pdf-parse')).default
-    const dataBuffer = fs.readFileSync(filepath)
-    const data = await pdfParse(dataBuffer)
-    // pdf-parse doesn't give per-page text directly; we approximate by splitting on form feeds
-    const fullText = data.text || ''
-    // PDFs often separate pages with \f (form feed)
-    const pages = fullText.split('\f')
-    return pages
-      .map((text, idx) => ({ page: idx + 1, text: text.trim() }))
-      .filter((p) => p.text.length > 0)
-      .map((p) => ({ page: p.page, text: p.text }))
-  } catch (e: any) {
-    console.error('PDF parse error:', e?.message)
-    return [{ page: 1, text: `[PDF could not be parsed: ${e?.message}]` }]
-  }
+async function parsePdfFile(filepath: string): Promise<PageText[]> {
+  return parsePdf(filepath)
 }
 
 /**
@@ -107,7 +93,7 @@ export async function parseDocument(
   let pageTexts: PageText[] = []
   switch (ext) {
     case 'pdf':
-      pageTexts = await parsePdf(filepath)
+      pageTexts = await parsePdfFile(filepath)
       break
     case 'docx':
     case 'doc':

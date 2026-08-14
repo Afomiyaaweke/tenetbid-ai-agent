@@ -1,7 +1,6 @@
 import { NextRequest } from 'next/server'
 import { db } from '@/lib/db'
-import { streamChat, SYSTEM_PROMPT, chat } from '@/lib/ai'
-import { buildDocContext } from '@/lib/document'
+import { runAgent, AgentEvent } from '@/lib/agent-loop'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -20,7 +19,7 @@ export async function POST(req: NextRequest) {
     where: { id: sessionId },
     include: {
       documents: { where: { status: 'indexed' }, orderBy: { createdAt: 'asc' } },
-      messages: { orderBy: { createdAt: 'asc' }, take: 20 },
+      messages: { orderBy: { createdAt: 'asc' }, take: 12 },
     },
   })
   if (!session) {
@@ -32,90 +31,109 @@ export async function POST(req: NextRequest) {
 
   // Save user message first
   await db.message.create({
-    data: {
-      sessionId,
-      role: 'user',
-      content: message,
-    },
+    data: { sessionId, role: 'user', content: message },
   })
 
-  // Build doc context
+  // Build agent context
   const docs = session.documents.map((d) => ({
     id: d.id,
     filename: d.filename,
     pageTexts: JSON.parse(d.pageTexts || '[]') as { page: number; text: string }[],
+    category: d.category,
   }))
-  const docContext = buildDocContext(docs)
 
-  // Build history for LLM
   const history = session.messages
     .filter((m) => m.role === 'user' || m.role === 'assistant')
-    .map((m) => ({
-      role: m.role as 'user' | 'assistant',
-      content: m.content,
-    }))
+    .map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content }))
 
-  const messages = [
-    { role: 'system' as const, content: SYSTEM_PROMPT },
-    { role: 'system' as const, content: `Available documents in this session:\n${docContext}` },
-    ...history,
-    { role: 'user' as const, content: message },
-  ]
+  // Collect events for persistence
+  const collectedEvents: AgentEvent[] = []
+  let thinkingText = ''
+  let answerText = ''
+  let intentValue = 'chat'
+  let confidenceValue: number | undefined
+  const collectedCitations: { docId: string; filename: string; page: string }[] = []
 
-  // Stream the response
   const encoder = new TextEncoder()
   const stream = new ReadableStream({
     async start(controller) {
-      let fullResponse = ''
-      try {
-        // Send a "start" event
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'start' })}\n\n`))
-
-        for await (const chunk of streamChat(messages, { thinking: false })) {
-          fullResponse += chunk
-          controller.enqueue(
-            encoder.encode(`data: ${JSON.stringify({ type: 'delta', content: chunk })}\n\n`)
-          )
+      const emit = (event: AgentEvent) => {
+        // Track for persistence
+        collectedEvents.push(event)
+        if (event.type === 'thinking_delta') thinkingText += event.content
+        if (event.type === 'answer_delta') answerText += event.content
+        if (event.type === 'intent') intentValue = event.intent
+        if (event.type === 'confidence') confidenceValue = event.value
+        if (event.type === 'citations') collectedCitations.push(...event.citations)
+        // Send to client
+        try {
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`))
+        } catch {
+          // controller may be closed
         }
+      }
 
-        // Save assistant message
+      try {
+        await runAgent({
+          sessionId,
+          docs,
+          history,
+          userMessage: message,
+          emit,
+        })
+
+        // Persist the assistant message with structured events
         await db.message.create({
           data: {
             sessionId,
             role: 'assistant',
-            content: fullResponse,
+            content: answerText || '(no response)',
+            thinking: thinkingText,
+            events: JSON.stringify(
+              collectedEvents.filter((e) =>
+                ['intent', 'plan', 'tool_call_start', 'tool_result', 'tool_call_end', 'confidence', 'citations'].includes(
+                  e.type
+                )
+              )
+            ),
+            citations: JSON.stringify(collectedCitations),
+            intent: intentValue,
+            confidence: JSON.stringify({ value: confidenceValue }),
           },
         })
 
-        // Auto-update session summary if empty
-        if (!session.summary) {
-          const summary = fullResponse.slice(0, 200).replace(/\n/g, ' ')
+        // Update session summary if empty
+        if (!session.summary && answerText) {
           await db.session.update({
             where: { id: sessionId },
-            data: { summary },
-            })
+            data: { summary: answerText.slice(0, 300).replace(/\n/g, ' ') },
+          })
         }
-
-        controller.enqueue(
-          encoder.encode(`data: ${JSON.stringify({ type: 'done' })}\n\n`)
-        )
       } catch (e: any) {
-        controller.enqueue(
-          encoder.encode(
-            `data: ${JSON.stringify({ type: 'error', error: e?.message || 'Unknown error' })}\n\n`
+        try {
+          controller.enqueue(
+            encoder.encode(
+              `data: ${JSON.stringify({ type: 'error', message: e?.message || 'Agent failed' })}\n\n`
+            )
           )
-        )
-        // Save partial response if any
-        if (fullResponse) {
+        } catch {}
+        // Save partial
+        if (answerText || thinkingText) {
           await db.message.create({
             data: {
               sessionId,
               role: 'assistant',
-              content: fullResponse + '\n\n[Error: generation interrupted]',
+              content: answerText || '[generation interrupted]',
+              thinking: thinkingText,
+              events: JSON.stringify(collectedEvents),
+              intent: intentValue,
             },
           })
         }
       } finally {
+        try {
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'done' })}\n\n`))
+        } catch {}
         controller.close()
       }
     },

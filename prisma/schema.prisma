@@ -44,8 +44,11 @@ model Message {
   session    Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   role       String // user, assistant, system
   content    String
+  thinking   String   @default("") // JSON: reasoning text (Claude-style thinking block)
+  events     String   @default("[]") // JSON: structured agent events (tool calls, progress, results)
   citations  String   @default("[]") // JSON: [{docId, page, snippet}]
-  toolEvents String   @default("[]") // JSON: tool calls / events
+  intent     String   @default("chat") // chat, analyze, extract, generate, compare
+  confidence String   @default("{}") // JSON: overall extraction confidence metrics
   createdAt  DateTime @default(now())
 }
 

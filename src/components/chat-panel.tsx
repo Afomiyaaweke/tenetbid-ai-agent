@@ -2,11 +2,11 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { useAppStore } from '@/lib/store'
+import { AgentMessageRenderer, AgentMessage } from './agent-message-renderer'
 import { MarkdownRenderer } from './markdown-renderer'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { Badge } from '@/components/ui/badge'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Send,
   Paperclip,
@@ -18,6 +18,8 @@ import {
   Loader2,
   X,
   ChevronRight,
+  Brain,
+  Zap,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
@@ -35,20 +37,76 @@ const CATEGORY_OPTIONS = [
   { value: 'support', label: 'Support (Company)', color: 'bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300' },
 ]
 
+// Parse persisted events + content into an AgentMessage for rendering saved messages
+function parseSavedMessage(m: any): AgentMessage {
+  let events: any[] = []
+  let citations: any[] = []
+  let confidence: number | undefined
+  let intent: string | undefined
+  let plan: { id: string; description: string; tool?: string }[] | undefined
+  const toolCalls: any[] = []
+
+  try { events = JSON.parse(m.events || '[]') } catch {}
+  try { citations = JSON.parse(m.citations || '[]') } catch {}
+  try {
+    const conf = JSON.parse(m.confidence || '{}')
+    confidence = conf.value
+  } catch {}
+
+  intent = m.intent
+
+  for (const e of events) {
+    if (e.type === 'plan') plan = e.steps
+    if (e.type === 'tool_call_start') {
+      toolCalls.push({
+        callId: e.callId,
+        tool: e.tool,
+        args: e.args,
+        progress: [],
+        status: 'running',
+      })
+    }
+    if (e.type === 'tool_result') {
+      const tc = toolCalls.find((t) => t.callId === e.callId)
+      if (tc) {
+        tc.result = { summary: e.summary, data: e.data, artifact: e.artifact }
+        tc.status = 'success'
+      }
+    }
+    if (e.type === 'tool_call_end') {
+      const tc = toolCalls.find((t) => t.callId === e.callId)
+      if (tc) tc.status = e.status === 'success' ? 'success' : 'error'
+    }
+    if (e.type === 'confidence') confidence = e.value
+  }
+
+  return {
+    intent,
+    thinking: m.thinking || '',
+    plan,
+    toolCalls,
+    answer: m.content || '',
+    isThinking: false,
+    isAnswering: false,
+    citations,
+    confidence,
+    done: true,
+  }
+}
+
 export function ChatPanel() {
   const {
     currentSession,
     setCurrentSession,
     isStreaming,
     setIsStreaming,
-    streamingContent,
-    setStreamingContent,
-    appendStreamingContent,
+    streamingMessage,
+    resetStreamingMessage,
+    applyEvent,
     sidebarOpen,
     setSidebarOpen,
     rightPanelOpen,
     setRightPanelOpen,
-    setRightPanelTab,
   } = useAppStore()
 
   const [input, setInput] = useState('')
@@ -63,7 +121,7 @@ export function ChatPanel() {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight
     }
-  }, [currentSession?.messages, streamingContent, isStreaming])
+  }, [currentSession?.messages, streamingMessage, isStreaming])
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || [])
@@ -77,9 +135,7 @@ export function ChatPanel() {
   }
 
   const changePendingCategory = (idx: number, category: string) => {
-    setPendingFiles((prev) =>
-      prev.map((f, i) => (i === idx ? { ...f, category } : f))
-    )
+    setPendingFiles((prev) => prev.map((f, i) => (i === idx ? { ...f, category } : f)))
   }
 
   const uploadFiles = async () => {
@@ -87,22 +143,15 @@ export function ChatPanel() {
     setUploading(true)
     try {
       const formData = new FormData()
-      // Group files by category to preserve category info
-      for (const pf of pendingFiles) {
-        formData.append('files', pf.file)
-      }
-      // Use the most common category (simplification: last selected)
+      for (const pf of pendingFiles) formData.append('files', pf.file)
       const categories = pendingFiles.map((f) => f.category)
-      const mainCategory = categories[categories.length - 1]
-      formData.append('category', mainCategory)
-
+      formData.append('category', categories[categories.length - 1])
       const res = await fetch(`/api/sessions/${currentSession.id}/documents`, {
         method: 'POST',
         body: formData,
       })
       if (!res.ok) throw new Error('Upload failed')
       const data = await res.json()
-      // Refresh session
       const updated = await fetchSession(currentSession.id)
       setCurrentSession(updated)
       setPendingFiles([])
@@ -116,25 +165,23 @@ export function ChatPanel() {
 
   const handleSend = async () => {
     if (!currentSession || !input.trim() || isStreaming) return
-
-    // If there are pending files, upload them first
-    if (pendingFiles.length > 0) {
-      await uploadFiles()
-    }
+    if (pendingFiles.length > 0) await uploadFiles()
 
     const message = input.trim()
     setInput('')
     setIsStreaming(true)
-    setStreamingContent('')
+    resetStreamingMessage()
 
-    // Optimistically add the user message
     const optimisticUser = {
       id: `temp-${Date.now()}`,
       sessionId: currentSession.id,
       role: 'user',
       content: message,
+      thinking: '',
+      events: '[]',
       citations: '[]',
-      toolEvents: '[]',
+      intent: 'chat',
+      confidence: '{}',
       createdAt: new Date().toISOString(),
     }
     setCurrentSession({
@@ -148,7 +195,6 @@ export function ChatPanel() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ sessionId: currentSession.id, message }),
       })
-
       if (!res.ok) throw new Error('Chat request failed')
 
       const reader = res.body?.getReader()
@@ -165,26 +211,20 @@ export function ChatPanel() {
           if (line.startsWith('data: ')) {
             try {
               const evt = JSON.parse(line.slice(6))
-              if (evt.type === 'delta') {
-                appendStreamingContent(evt.content)
-              } else if (evt.type === 'error') {
-                toast.error(evt.error)
-              } else if (evt.type === 'done') {
-                // Refresh to get the saved message
-              }
+              if (evt.type === 'error') toast.error(evt.message)
+              applyEvent(evt)
             } catch {}
           }
         }
       }
 
-      // Refresh session to load saved messages
       const updated = await fetchSession(currentSession.id)
       setCurrentSession(updated)
     } catch (e: any) {
       toast.error(`Failed: ${e?.message}`)
     } finally {
       setIsStreaming(false)
-      setStreamingContent('')
+      resetStreamingMessage()
     }
   }
 
@@ -195,17 +235,18 @@ export function ChatPanel() {
     }
   }
 
-  const handleQuickAction = async (action: 'analyze' | 'generate-doc') => {
+  const handleQuickAction = (action: 'analyze' | 'generate-doc' | 'extract') => {
     if (!currentSession) return
     if (action === 'analyze') {
-      setInput('Please analyze the tender result document(s) and extract all bidder submissions into a structured table with page citations.')
+      setInput('Analyze the tender result document(s). Extract all bidder submissions with prices, scores, ranks, compliance, and page citations. Generate the Excel report.')
+    } else if (action === 'generate-doc') {
+      setInput('Generate a complete application/bid document for my company based on the tender analysis and my supporting documents.')
     } else {
-      setInput('Based on the tender analysis and my supporting documents, please prepare a complete application/bid document.')
+      setInput('List all bidders and their total scores in a table, with page citations.')
     }
     textareaRef.current?.focus()
   }
 
-  // Welcome screen
   if (!currentSession) {
     return (
       <div className="flex-1 flex flex-col bg-background">
@@ -218,29 +259,33 @@ export function ChatPanel() {
         <div className="flex-1 flex items-center justify-center p-8">
           <div className="max-w-2xl text-center">
             <div className="inline-flex rounded-2xl bg-gradient-to-br from-teal-500 to-emerald-600 p-3 shadow-lg mb-4">
-              <Sparkles className="h-8 w-8 text-white" />
+              <Brain className="h-8 w-8 text-white" />
             </div>
             <h2 className="text-3xl font-bold tracking-tight text-foreground mb-2">
               TenderMind AI Agent
             </h2>
-            <p className="text-muted-foreground mb-6">
-              Review, analyze tender results, extract submissions to Excel with page citations, and generate application documents — all in one chat.
+            <p className="text-muted-foreground mb-2">
+              A Claude-style agentic system that reasons, calls tools, and extracts tender data with confidence scoring.
             </p>
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-violet-100 dark:bg-violet-900/40 text-violet-700 dark:text-violet-300 px-3 py-1 text-xs mb-6">
+              <Zap className="h-3 w-3" />
+              Multi-pass extraction · Tool use · Visible reasoning
+            </div>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-8">
               <FeatureCard
                 icon={<FileSearch className="h-5 w-5" />}
-                title="Analyze Tender"
-                desc="Upload tender result docs and extract every bidder's data with page references."
+                title="Reasoned Analysis"
+                desc="The agent thinks, plans, then runs multi-pass extraction with confidence scores on every field."
               />
               <FeatureCard
                 icon={<FilePlus2 className="h-5 w-5" />}
-                title="Excel Export"
-                desc="Each submission becomes a row in a structured Excel file for easy analysis."
+                title="Tool-Calling Agent"
+                desc="Searches documents, reads pages, extracts bidders, generates Excel & DOCX — all visible in the chat."
               />
               <FeatureCard
                 icon={<Sparkles className="h-5 w-5" />}
-                title="Application Docs"
-                desc="Generate tailored application/bid docs using your company's supporting documents."
+                title="Production Quality"
+                desc="Schema-driven extraction, field normalization, gap detection, and cross-reference verification."
               />
             </div>
           </div>
@@ -268,11 +313,19 @@ export function ChatPanel() {
           {messages.length === 0 && (
             <EmptyChatState onAnalyze={() => handleQuickAction('analyze')} hasDocuments={hasDocuments} />
           )}
-          {messages.map((m) => (
-            <MessageBubble key={m.id} role={m.role} content={m.content} />
-          ))}
+          {messages.map((m) =>
+            m.role === 'user' ? (
+              <UserBubble key={m.id} content={m.content} />
+            ) : (
+              <AgentBubble key={m.id}>
+                <AgentMessageRenderer msg={parseSavedMessage(m)} />
+              </AgentBubble>
+            )
+          )}
           {isStreaming && (
-            <MessageBubble role="assistant" content={streamingContent} streaming />
+            <AgentBubble streaming>
+              <AgentMessageRenderer msg={streamingMessage as AgentMessage} />
+            </AgentBubble>
           )}
         </div>
       </div>
@@ -280,14 +333,10 @@ export function ChatPanel() {
       {/* Input area */}
       <div className="border-t border-border bg-card/80 backdrop-blur">
         <div className="max-w-3xl mx-auto px-4 py-3">
-          {/* Pending files */}
           {pendingFiles.length > 0 && (
             <div className="mb-2 flex flex-wrap gap-2 p-2 rounded-md border border-border bg-muted/40">
               {pendingFiles.map((pf, idx) => (
-                <div
-                  key={idx}
-                  className="flex items-center gap-1.5 rounded-md bg-card border border-border px-2 py-1 text-xs"
-                >
+                <div key={idx} className="flex items-center gap-1.5 rounded-md bg-card border border-border px-2 py-1 text-xs">
                   <Paperclip className="h-3 w-3 text-muted-foreground" />
                   <span className="truncate max-w-[120px]">{pf.file.name}</span>
                   <select
@@ -310,38 +359,25 @@ export function ChatPanel() {
                 onClick={uploadFiles}
                 disabled={uploading}
               >
-                {uploading ? (
-                  <><Loader2 className="h-3 w-3 animate-spin mr-1" /> Uploading...</>
-                ) : (
-                  'Upload Now'
-                )}
+                {uploading ? <><Loader2 className="h-3 w-3 animate-spin mr-1" /> Uploading...</> : 'Upload Now'}
               </Button>
             </div>
           )}
 
-          {/* Quick actions */}
           {hasDocuments && messages.length === 0 && (
             <div className="mb-2 flex flex-wrap gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                className="gap-1.5 text-xs h-7"
-                onClick={() => handleQuickAction('analyze')}
-              >
+              <Button variant="outline" size="sm" className="gap-1.5 text-xs h-7" onClick={() => handleQuickAction('analyze')}>
                 <FileSearch className="h-3.5 w-3.5" /> Analyze Tender
               </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                className="gap-1.5 text-xs h-7"
-                onClick={() => handleQuickAction('generate-doc')}
-              >
+              <Button variant="outline" size="sm" className="gap-1.5 text-xs h-7" onClick={() => handleQuickAction('extract')}>
+                <FilePlus2 className="h-3.5 w-3.5" /> Extract Bidders
+              </Button>
+              <Button variant="outline" size="sm" className="gap-1.5 text-xs h-7" onClick={() => handleQuickAction('generate-doc')}>
                 <Sparkles className="h-3.5 w-3.5" /> Generate App Doc
               </Button>
             </div>
           )}
 
-          {/* Category selector for next uploads */}
           <div className="flex items-center gap-1.5 mb-2 flex-wrap">
             <span className="text-[10px] text-muted-foreground">Next upload as:</span>
             {CATEGORY_OPTIONS.map((o) => (
@@ -383,7 +419,7 @@ export function ChatPanel() {
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="Ask about your tender documents, request analysis, or generate application docs..."
+              placeholder="Ask the agent to analyze, extract, or generate — it will reason and use tools..."
               className="flex-1 min-h-[40px] max-h-32 resize-none"
               rows={1}
             />
@@ -397,7 +433,7 @@ export function ChatPanel() {
             </Button>
           </div>
           <p className="text-[10px] text-muted-foreground text-center mt-1.5">
-            TenderMind grounds every answer in your uploaded docs with [page citations]. Press Enter to send, Shift+Enter for newline.
+            The agent reasons visibly, calls tools, and grounds every answer in your docs with page citations.
           </p>
         </div>
       </div>
@@ -427,8 +463,8 @@ function Header({
           </Button>
         )}
         <div className="min-w-0">
-          <h2 className="text-sm font-semibold truncate text-foreground">{title || 'TenderMind AI'}</h2>
-          <p className="text-[10px] text-muted-foreground">Agent review & analysis workspace</p>
+          <h2 className="text-sm font-semibold truncate text-foreground">{title || 'TenderMind AI Agent'}</h2>
+          <p className="text-[10px] text-muted-foreground">Reasoning · Tool use · Schema-driven extraction</p>
         </div>
       </div>
       <div className="flex items-center gap-1">
@@ -442,59 +478,28 @@ function Header({
   )
 }
 
-function MessageBubble({ role, content, streaming }: { role: string; content: string; streaming?: boolean }) {
-  const isUser = role === 'user'
+function AgentBubble({ children, streaming }: { children: React.ReactNode; streaming?: boolean }) {
   return (
-    <div className={cn('flex gap-3', isUser && 'flex-row-reverse')}>
-      <div
-        className={cn(
-          'shrink-0 rounded-full p-2 h-8 w-8 flex items-center justify-center text-xs font-medium',
-          isUser
-            ? 'bg-gradient-to-br from-teal-500 to-emerald-600 text-white'
-            : 'bg-muted text-foreground border border-border'
-        )}
-      >
-        {isUser ? 'U' : <Sparkles className="h-4 w-4" />}
+    <div className="flex gap-3">
+      <div className="shrink-0 rounded-full p-2 h-8 w-8 flex items-center justify-center bg-gradient-to-br from-violet-500 to-teal-600 text-white">
+        <Brain className="h-4 w-4" />
       </div>
-      <div
-        className={cn(
-          'flex-1 min-w-0 rounded-xl px-4 py-3',
-          isUser
-            ? 'bg-gradient-to-br from-teal-50 to-emerald-50 dark:from-teal-950/40 dark:to-emerald-950/40 border border-teal-200/50 dark:border-teal-800/40'
-            : 'bg-card border border-border'
-        )}
-      >
-        {content ? (
-          <MarkdownRenderer content={content} />
-        ) : streaming ? (
-          <div className="flex items-center gap-2 text-muted-foreground text-sm">
-            <Loader2 className="h-3 w-3 animate-spin" />
-            <span>Thinking...</span>
-          </div>
-        ) : (
-          <p className="text-sm text-muted-foreground">Empty</p>
-        )}
-        {/* Highlight citations */}
-        {!isUser && content && (
-          <CitationHighlights content={content} />
-        )}
+      <div className="flex-1 min-w-0 rounded-xl px-4 py-3 bg-card border border-border">
+        {children}
       </div>
     </div>
   )
 }
 
-function CitationHighlights({ content }: { content: string }) {
-  const citations = content.match(/\[p\.\s*[\d,\-\s]+\]/gi) || []
-  if (citations.length === 0) return null
-  const unique = [...new Set(citations.map((c) => c.trim()))]
+function UserBubble({ content }: { content: string }) {
   return (
-    <div className="mt-2 pt-2 border-t border-border/60 flex items-center gap-1.5 flex-wrap">
-      <span className="text-[10px] text-muted-foreground">Cited pages:</span>
-      {unique.map((c, i) => (
-        <Badge key={i} variant="secondary" className="text-[10px] h-4 px-1.5 bg-teal-100 text-teal-700 dark:bg-teal-900/40 dark:text-teal-300">
-          {c}
-        </Badge>
-      ))}
+    <div className="flex gap-3 flex-row-reverse">
+      <div className="shrink-0 rounded-full p-2 h-8 w-8 flex items-center justify-center text-xs font-medium bg-gradient-to-br from-teal-500 to-emerald-600 text-white">
+        U
+      </div>
+      <div className="flex-1 min-w-0 rounded-xl px-4 py-3 bg-gradient-to-br from-teal-50 to-emerald-50 dark:from-teal-950/40 dark:to-emerald-950/40 border border-teal-200/50 dark:border-teal-800/40">
+        <MarkdownRenderer content={content} />
+      </div>
     </div>
   )
 }
@@ -502,18 +507,18 @@ function CitationHighlights({ content }: { content: string }) {
 function EmptyChatState({ onAnalyze, hasDocuments }: { onAnalyze: () => void; hasDocuments: boolean }) {
   return (
     <div className="text-center py-12">
-      <div className="inline-flex rounded-2xl bg-gradient-to-br from-teal-500 to-emerald-600 p-3 shadow-lg mb-4">
-        <Sparkles className="h-8 w-8 text-white" />
+      <div className="inline-flex rounded-2xl bg-gradient-to-br from-violet-500 to-teal-600 p-3 shadow-lg mb-4">
+        <Brain className="h-8 w-8 text-white" />
       </div>
       <h3 className="text-xl font-semibold text-foreground mb-2">Start your tender review</h3>
       <p className="text-sm text-muted-foreground max-w-md mx-auto mb-6">
         {hasDocuments
-          ? 'Your documents are indexed. Ask me to analyze the tender, extract submissions, or prepare an application document.'
-          : 'Upload tender result documents using the paperclip icon. I will extract every bidder, score, and term with page-level citations.'}
+          ? 'Your documents are indexed. The agent will reason about your request, plan steps, call tools, and extract data with confidence.'
+          : 'Upload tender result documents. The agent thinks, plans, and runs multi-pass extraction with page citations and confidence scoring.'}
       </p>
       {hasDocuments && (
-        <Button onClick={onAnalyze} className="gap-2 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white">
-          <FileSearch className="h-4 w-4" /> Analyze Tender Now
+        <Button onClick={onAnalyze} className="gap-2 bg-gradient-to-r from-violet-600 to-teal-600 hover:from-violet-700 hover:to-teal-700 text-white">
+          <FileSearch className="h-4 w-4" /> Run Agent Analysis
           <ChevronRight className="h-4 w-4" />
         </Button>
       )}

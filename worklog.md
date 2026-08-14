@@ -142,3 +142,73 @@ Unresolved Issues / Risks:
 - Planning relies on LLM to choose tools; occasionally adds redundant steps (now handled gracefully)
 - No streaming for the planning LLM call (it's a single request) — could be improved with native function calling if SDK supports it
 - Next steps: add document comparison view, multi-tender analysis, drag-and-drop upload zone, extraction editing/correction UI
+
+---
+Task ID: 9
+Agent: Cron Review (webDevReview)
+Task: QA testing, bug fixes, and new feature development (drag-and-drop, comparison, keyboard shortcuts, copy table)
+
+Work Log:
+- **QA Testing**: Ran comprehensive agent-browser testing of the existing UI. Found one bug: the "Generate Excel #3" tool card was stuck showing "Running..." when the tool had actually errored. Root cause: `parseSavedMessage` in chat-panel.tsx only set `tc.result` when a `tool_result` event existed, but errored tools that didn't produce a result had no `tool_result` event — so the card summary fell through to 'Running...'.
+- **Bug Fix**: Updated `parseSavedMessage` to synthesize an error result when `tool_call_end` has status='error' but no result exists. Also updated the ToolCallCard display to show error text in rose color and use 'Failed' as fallback text for error status.
+- **New Feature: Drag-and-Drop Upload Zone** (`src/components/drop-zone.tsx`):
+  - Full drop zone component with visual feedback (border color change, scale animation, icon color change on drag-over)
+  - Category selector (Tender Result / Submission / Reference / Support)
+  - Pending file list with per-file category dropdown, file size, type icon, remove button
+  - Two modes: full (for workspace panel) and compact (for chat input area)
+  - Integrated into the Analysis panel's Documents tab, replacing the old empty state
+- **New Feature: Tender Comparison** (`src/app/api/sessions/[id]/compare/route.ts` + `src/components/comparison-view.tsx`):
+  - New API route that takes 2-4 analysis IDs and generates a structured comparison via LLM
+  - Returns: executive summary, key differences (aspect → tender1 vs tender2 → note), commonalities, recommendation, risk factors
+  - Saves comparison as a new Analysis record with type='comparison'
+  - ComparisonView component: selectable list of tender analyses, focus input, run button
+  - ComparisonResult component: renders comparison with color-coded sections (summary, differences with arrow icons, commonalities with checkmarks, recommendation in teal box, risk factors with warnings)
+  - Integrated into the Analysis tab — appears at top when 2+ tender_review analyses exist
+- **New Feature: Keyboard Shortcuts** (`src/hooks/use-keyboard-shortcuts.ts`):
+  - Cmd/Ctrl+K: New session
+  - Cmd/Ctrl+/: Focus input
+  - Cmd/Ctrl+B: Toggle sidebar
+  - Cmd/Ctrl+J: Toggle workspace panel
+  - Esc: Cancel streaming
+  - ?: Show shortcuts modal
+  - Keyboard button in header opens a shortcuts modal with all bindings displayed
+- **New Feature: Copy Table/Button** (updated `src/components/markdown-renderer.tsx`):
+  - Hover-over "Copy table" button on all markdown tables (converts to TSV for Excel paste)
+  - Hover-over copy button on code blocks
+  - Visual feedback (checkmark + "Copied!" text for 2 seconds)
+- **Bug Fix**: Fixed nested `<button>` HTML validation error in ComparisonView — the Checkbox (which renders as a button) was inside a `<button>` element. Changed outer to `<div role="button">` with keyboard handler, and made Checkbox `pointer-events-none` since the parent handles clicks.
+- **Styling Improvements**:
+  - Added hover states and transitions throughout
+  - Better empty states with icons and helpful text
+  - Tooltips on all header buttons
+  - Keyboard shortcut hint text in input area footer
+  - Color-coded error states in tool cards (rose text for errors)
+  - Improved table header styling (whitespace-nowrap)
+
+Stage Summary:
+- ✅ Bug fix verified: "Generate Excel #3" card now shows "sheets is not iterable" (error message) instead of stuck "Running..."
+- ✅ Drop zone verified: VLM confirmed "Drag & drop tender documents" with dashed border, upload icon, file type hints
+- ✅ Comparison API verified: successfully compared 2 analyses, returned summary, 3 differences, 3 commonalities, recommendation
+- ✅ Comparison UI verified: "COMPARE TENDERS" heading, selection list, focus input, comparison result with all sections rendering
+- ✅ Keyboard shortcuts verified: modal opens with 7 shortcuts listed, all with key badges
+- ✅ Copy table verified: hover-over button appears on tables
+- ✅ No console errors (nested button fix confirmed)
+- ✅ ESLint passes with zero errors
+- ✅ No runtime errors in dev log
+
+Current Project Status:
+- The TenderMind AI agent is a fully functional Claude-style agentic system with:
+  - Multi-pass schema-driven extraction with confidence scoring
+  - Visible reasoning (thinking blocks), planning, and tool call cards
+  - Drag-and-drop document upload with categorization
+  - Tender comparison across multiple analyses
+  - Keyboard shortcuts for power users
+  - Copy-to-clipboard for tables and code blocks
+  - Excel and DOCX artifact generation
+  - Page-cited answers grounded in uploaded documents
+
+Unresolved Issues / Risks:
+- Comparison currently works within a single session (comparing multiple analyses in that session). Cross-session comparison would require a different UX (selecting analyses from multiple sessions).
+- The `?` shortcut may conflict with some keyboard layouts — could add a settings toggle
+- No persistence of UI state (sidebar/panel open state) across page reloads
+- Next steps: add extraction editing/correction UI, multi-tender dashboard view, OCR for scanned PDFs, export comparison as PDF

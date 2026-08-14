@@ -14,7 +14,7 @@ async function fetchSessions() {
   return data.sessions as SessionSummary[]
 }
 
-async function createSession(): Promise<SessionSummary> {
+export async function createSession(): Promise<SessionSummary> {
   const res = await fetch('/api/sessions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

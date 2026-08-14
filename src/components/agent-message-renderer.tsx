@@ -69,10 +69,13 @@ function ToolCallCard({ tc, index }: ToolCallCardProps) {
               <span className="text-xs font-medium text-foreground">{label}</span>
               <span className="text-[10px] text-muted-foreground font-mono">#{index + 1}</span>
             </div>
-            <p className="text-[10px] text-muted-foreground truncate">
+            <p className={cn(
+              'text-[10px] truncate',
+              tc.status === 'error' ? 'text-rose-600 dark:text-rose-400' : 'text-muted-foreground'
+            )}>
               {tc.status === 'running' && tc.progress.length > 0
                 ? tc.progress[tc.progress.length - 1]
-                : tc.result?.summary || 'Running...'}
+                : tc.result?.summary || (tc.status === 'error' ? 'Failed' : 'Running...')}
             </p>
           </div>
         </div>

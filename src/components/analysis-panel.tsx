@@ -11,6 +11,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { MarkdownRenderer } from './markdown-renderer'
+import { DropZone } from './drop-zone'
+import { ComparisonView, ComparisonResult } from './comparison-view'
 import {
   FileText,
   BarChart3,
@@ -44,6 +46,7 @@ export function AnalysisPanel() {
   const [applicantAddress, setApplicantAddress] = useState('')
   const [applicantContact, setApplicantContact] = useState('')
   const [extraInstructions, setExtraInstructions] = useState('')
+  const [uploadCategory, setUploadCategory] = useState('tender')
 
   if (!rightPanelOpen) return null
 
@@ -164,27 +167,27 @@ export function AnalysisPanel() {
         {/* Documents Tab */}
         <TabsContent value="documents" className="flex-1 mt-0 data-[state=active]:flex flex-col">
           <ScrollArea className="flex-1">
-            <div className="p-3 space-y-2">
+            <div className="p-3 space-y-3">
+              {/* Always show drop zone at top */}
+              <DropZone
+                sessionId={currentSession.id}
+                onUploaded={async () => {
+                  const updated = await fetchSession(currentSession.id)
+                  setCurrentSession(updated)
+                }}
+                selectedCategory={uploadCategory}
+                onCategoryChange={setUploadCategory}
+              />
+
               {documents.length === 0 ? (
-                <div className="text-center py-12 px-4">
-                  <FileText className="h-10 w-10 text-muted-foreground/40 mx-auto mb-2" />
-                  <p className="text-xs text-muted-foreground mb-3">
-                    No documents yet. Upload tender result docs, submissions, or your company's supporting materials via the paperclip icon.
+                <div className="text-center py-8 px-4 border-t border-border">
+                  <p className="text-xs text-muted-foreground">
+                    Upload tender result docs, submissions, or your company's supporting materials above.
                   </p>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={handleAnalyze}
-                    disabled={analyzing}
-                    className="gap-1.5"
-                  >
-                    {analyzing ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
-                    {analyzing ? 'Analyzing...' : 'Run Analysis'}
-                  </Button>
                 </div>
               ) : (
                 <>
-                  <div className="flex items-center justify-between mb-2">
+                  <div className="flex items-center justify-between pt-2 border-t border-border">
                     <p className="text-xs font-medium text-foreground">{documents.length} document(s)</p>
                     <Button
                       size="sm"
@@ -223,7 +226,29 @@ export function AnalysisPanel() {
                   </p>
                 </div>
               ) : (
-                analyses.map((a) => <AnalysisCard key={a.id} analysis={a} />)
+                <>
+                  {/* Comparison tool at top if 2+ tender_review analyses */}
+                  {analyses.filter((a) => a.type === 'tender_review').length >= 2 && (
+                    <div className="rounded-lg border border-violet-200 dark:border-violet-800/60 bg-violet-50/40 dark:bg-violet-950/20 p-3">
+                      <ComparisonView
+                        analyses={analyses}
+                        sessionId={currentSession.id}
+                        onDone={() => {}}
+                      />
+                    </div>
+                  )}
+                  {/* Render analyses — comparisons first, then tender reviews */}
+                  {analyses
+                    .slice()
+                    .sort((a, b) => (a.type === 'comparison' ? -1 : 1) - (b.type === 'comparison' ? -1 : 1))
+                    .map((a) =>
+                      a.type === 'comparison' ? (
+                        <ComparisonResult key={a.id} analysis={a} />
+                      ) : (
+                        <AnalysisCard key={a.id} analysis={a} />
+                      )
+                    )}
+                </>
               )}
             </div>
           </ScrollArea>

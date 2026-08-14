@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useCallback } from 'react'
 import { useAppStore } from '@/lib/store'
 import { AgentMessageRenderer, AgentMessage } from './agent-message-renderer'
 import { MarkdownRenderer } from './markdown-renderer'
@@ -20,10 +20,14 @@ import {
   ChevronRight,
   Brain,
   Zap,
+  Keyboard,
+  Copy,
+  Check,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
-import { fetchSession } from './session-sidebar'
+import { fetchSession, createSession } from './session-sidebar'
+import { useKeyboardShortcuts } from '@/hooks/use-keyboard-shortcuts'
 
 interface UploadFile {
   file: File
@@ -75,7 +79,14 @@ function parseSavedMessage(m: any): AgentMessage {
     }
     if (e.type === 'tool_call_end') {
       const tc = toolCalls.find((t) => t.callId === e.callId)
-      if (tc) tc.status = e.status === 'success' ? 'success' : 'error'
+      if (tc) {
+        tc.status = e.status === 'success' ? 'success' : 'error'
+        // If errored without a result, synthesize an error result so the card shows the right text
+        if (tc.status === 'error' && !tc.result) {
+          tc.result = { summary: e.error || 'Tool failed without producing a result.' }
+        }
+        if (e.error) tc.error = e.error
+      }
     }
     if (e.type === 'confidence') confidence = e.value
   }
@@ -113,9 +124,30 @@ export function ChatPanel() {
   const [pendingFiles, setPendingFiles] = useState<UploadFile[]>([])
   const [uploading, setUploading] = useState(false)
   const [selectedCategory, setSelectedCategory] = useState('tender')
+  const [showShortcuts, setShowShortcuts] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+
+  // Keyboard shortcuts
+  useKeyboardShortcuts({
+    onNewSession: async () => {
+      const s = await createSession()
+      setCurrentSession({ ...s, messages: [], documents: [], analyses: [], artifacts: [] } as any)
+      toast.success('New session created')
+    },
+    onFocusInput: () => textareaRef.current?.focus(),
+    onCancelStream: () => {
+      if (isStreaming) {
+        setIsStreaming(false)
+        resetStreamingMessage()
+        toast.info('Streaming cancelled')
+      }
+    },
+    onToggleSidebar: () => setSidebarOpen(!sidebarOpen),
+    onToggleRightPanel: () => setRightPanelOpen(!rightPanelOpen),
+    onShowShortcuts: () => setShowShortcuts(true),
+  })
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -255,6 +287,7 @@ export function ChatPanel() {
           setSidebarOpen={setSidebarOpen}
           rightPanelOpen={rightPanelOpen}
           setRightPanelOpen={setRightPanelOpen}
+          onShowShortcuts={() => setShowShortcuts(true)}
         />
         <div className="flex-1 flex items-center justify-center p-8">
           <div className="max-w-2xl text-center">
@@ -305,6 +338,7 @@ export function ChatPanel() {
         rightPanelOpen={rightPanelOpen}
         setRightPanelOpen={setRightPanelOpen}
         title={currentSession.title}
+        onShowShortcuts={() => setShowShortcuts(true)}
       />
 
       {/* Messages */}
@@ -434,9 +468,54 @@ export function ChatPanel() {
           </div>
           <p className="text-[10px] text-muted-foreground text-center mt-1.5">
             The agent reasons visibly, calls tools, and grounds every answer in your docs with page citations.
+            Press <kbd className="px-1 py-0.5 text-[9px] rounded border border-border bg-muted font-mono">?</kbd> for shortcuts.
           </p>
         </div>
       </div>
+
+      {/* Keyboard shortcuts modal */}
+      {showShortcuts && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
+          onClick={() => setShowShortcuts(false)}
+        >
+          <div
+            className="bg-card border border-border rounded-xl shadow-2xl max-w-md w-full p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                <Keyboard className="h-4 w-4" /> Keyboard Shortcuts
+              </h3>
+              <button onClick={() => setShowShortcuts(false)} className="text-muted-foreground hover:text-foreground">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="space-y-2">
+              {[
+                { keys: ['Ctrl', 'K'], label: 'New tender review session' },
+                { keys: ['Ctrl', '/'], label: 'Focus chat input' },
+                { keys: ['Ctrl', 'B'], label: 'Toggle sidebar' },
+                { keys: ['Ctrl', 'J'], label: 'Toggle workspace panel' },
+                { keys: ['Esc'], label: 'Cancel streaming' },
+                { keys: ['Enter'], label: 'Send message' },
+                { keys: ['Shift', 'Enter'], label: 'New line in message' },
+              ].map((s, i) => (
+                <div key={i} className="flex items-center justify-between py-1.5 border-b border-border/50 last:border-0">
+                  <span className="text-xs text-foreground">{s.label}</span>
+                  <div className="flex items-center gap-1">
+                    {s.keys.map((k, j) => (
+                      <kbd key={j} className="px-1.5 py-0.5 text-[10px] rounded border border-border bg-muted font-mono text-foreground">
+                        {k}
+                      </kbd>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
@@ -447,18 +526,20 @@ function Header({
   rightPanelOpen,
   setRightPanelOpen,
   title,
+  onShowShortcuts,
 }: {
   sidebarOpen: boolean
   setSidebarOpen: (b: boolean) => void
   rightPanelOpen: boolean
   setRightPanelOpen: (b: boolean) => void
   title?: string
+  onShowShortcuts?: () => void
 }) {
   return (
     <header className="border-b border-border bg-card/80 backdrop-blur px-4 py-2.5 flex items-center justify-between">
       <div className="flex items-center gap-2">
         {!sidebarOpen && (
-          <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setSidebarOpen(true)}>
+          <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setSidebarOpen(true)} title="Toggle sidebar (Ctrl+B)">
             <PanelLeftOpen className="h-4 w-4" />
           </Button>
         )}
@@ -468,8 +549,13 @@ function Header({
         </div>
       </div>
       <div className="flex items-center gap-1">
+        {onShowShortcuts && (
+          <Button variant="ghost" size="icon" className="h-8 w-8" onClick={onShowShortcuts} title="Keyboard shortcuts">
+            <Keyboard className="h-4 w-4" />
+          </Button>
+        )}
         {!rightPanelOpen && (
-          <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setRightPanelOpen(true)}>
+          <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setRightPanelOpen(true)} title="Toggle workspace (Ctrl+J)">
             <PanelRightOpen className="h-4 w-4" />
           </Button>
         )}

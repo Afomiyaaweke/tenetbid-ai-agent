@@ -1,0 +1,72 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Session {
+  id        String    @id @default(cuid())
+  title     String    @default("New Tender Review")
+  summary   String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  messages  Message[]
+  documents Document[]
+  analyses  Analysis[]
+  artifacts Artifact[]
+}
+
+model Document {
+  id        String   @id @default(cuid())
+  sessionId String
+  session   Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  filename  String
+  filetype  String // pdf, docx, xlsx, txt, image
+  filepath  String
+  fileSize  Int      @default(0)
+  pageCount Int      @default(0)
+  pageTexts String   @default("[]") // JSON: [{page, text}]
+  summary   String?
+  category  String   @default("reference") // tender, submission, reference, support
+  status    String   @default("uploaded") // uploaded, processing, indexed, error
+  createdAt DateTime @default(now())
+}
+
+model Message {
+  id         String   @id @default(cuid())
+  sessionId  String
+  session    Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  role       String // user, assistant, system
+  content    String
+  citations  String   @default("[]") // JSON: [{docId, page, snippet}]
+  toolEvents String   @default("[]") // JSON: tool calls / events
+  createdAt  DateTime @default(now())
+}
+
+model Analysis {
+  id        String   @id @default(cuid())
+  sessionId String
+  session   Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  type      String // tender_review, submission_extract, comparison
+  title     String
+  content   String // JSON structured data (rows, columns, summary)
+  createdAt DateTime @default(now())
+}
+
+model Artifact {
+  id        String   @id @default(cuid())
+  sessionId String
+  session   Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  type      String // excel, docx, pdf
+  title     String
+  filename  String
+  filepath  String
+  meta      String   @default("{}") // JSON metadata
+  createdAt DateTime @default(now())
+}

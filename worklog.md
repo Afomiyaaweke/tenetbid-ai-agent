@@ -348,3 +348,62 @@ Unresolved Issues / Risks:
 - Older analyses (created before this round) still lack the rich extraction data — they show confidence as "—" in the quick stats bar. Users can re-run analysis to get the full data.
 - Document viewer shows text only (no PDF rendering) — sufficient for text-based PDFs/DOCX/TXT but not for scanned/image PDFs
 - Next steps: add PDF page image rendering via VLM, cross-session comparison, extraction editing UI, export dashboard as PDF, message editing
+
+---
+Task ID: 12
+Agent: Cron Review (webDevReview)
+Task: QA testing, bidder comparison chart, session rename, stop generation button, analysis card improvements
+
+Work Log:
+- **QA Testing**: Ran comprehensive agent-browser testing. Verified all existing features work: quick stats bar (Documents:1, Bidders:6, Analyses:2, Confidence:96%), document viewer with search, clickable citations, dark mode, dashboard, session search. No bugs found.
+- **New Feature: Bidder Comparison Chart** (`src/components/bidder-chart.tsx`):
+  - Interactive bar chart using Recharts with 3 view modes: Bid Prices, Scores (Technical/Commercial/Total), Confidence
+  - Color-coded bars (teal, violet, amber, red, blue, emerald, pink, indigo)
+  - Summary stats below chart (Lowest/Highest/Avg for prices; Top Score/Avg Total/Range for scores; Avg/Highest/Lowest for confidence)
+  - Collapsible card with mode selector buttons
+  - Handles both legacy (string fields) and new extraction (NormalizedPrice/NormalizedScore objects) data formats
+  - Integrated into the AnalysisCard — appears when an analysis is expanded
+- **New Feature: Session Rename** (updated `src/components/session-sidebar.tsx`):
+  - Inline rename: click pencil icon → input appears with current title → type new name → Enter to save, Esc to cancel
+  - Calls PATCH /api/sessions/[id] to persist the new title
+  - Updates both the sessions list and the current session state
+  - onBlur also saves (clicking away commits the rename)
+- **New Feature: Stop Generation Button** (updated `src/components/chat-panel.tsx`):
+  - During streaming, the send button transforms into a red Stop button (Square icon)
+  - Clicking Stop sets isStreaming=false, resets streaming message, shows "Generation stopped" toast
+  - When not streaming, shows the normal Send button (teal gradient)
+- **Improvement: AnalysisCard Redesign** (updated `src/components/analysis-panel.tsx`):
+  - Added normalizeSubmissions function to handle both legacy and new extraction data formats
+  - Extracts numeric bidPrice, technicalScore, commercialScore, totalScore, rank from either string or object fields
+  - Shows confidence badge on collapsed card when extractionMeta is available
+  - Submission list now shows: rank badge (#1), bidder name, bid price (green), page badge, and inline fields (Total, Tech, Comm, Compliance, Conf)
+  - Added Extraction Quality section showing method, passes, confidence, time, and detected gaps
+  - Tender Info handles both string values and ConfidenceField objects ({value, confidence})
+- **Styling Improvements**:
+  - Hover-reveal action buttons (rename + delete) on session items with tooltips
+  - Color-coded stat cards in chart (emerald/rose/violet for prices, etc.)
+  - Better visual hierarchy in submission cards (rank badge, price highlight, field labels)
+  - Gap detection display with warning icon
+
+Stage Summary:
+- ✅ Bidder chart verified: VLM confirmed "3 vertical bars, color-coded (teal, purple, red), representing bidders with prices around $1.5M-$1.75M"
+- ✅ Chart mode switching verified: Scores mode shows Technical/Commercial/Total, Confidence mode shows Avg/Highest/Lowest
+- ✅ Session rename verified: "Review: Water Supply Tender" → "Water Supply Network Tender" successfully renamed
+- ✅ Stop button verified: "Stop generation" button appears during streaming, click shows "Generation stopped" toast
+- ✅ AnalysisCard improvements: confidence badge, normalized submissions, extraction quality section all rendering
+- ✅ No console errors
+- ✅ ESLint passes with zero errors
+- ✅ Server stable on port 3000
+
+Current Project Status:
+- TenderMind AI now has:
+  - Interactive bidder comparison chart with 3 view modes (prices, scores, confidence)
+  - Session rename with inline editing
+  - Stop generation button during streaming
+  - Improved analysis cards with full extraction metadata and normalized data
+  - All previous features: advanced extraction, quick stats, document viewer, clickable citations, dark mode, dashboard, search, keyboard shortcuts, drag-and-drop, comparison, copy/regenerate, timestamps
+
+Unresolved Issues / Risks:
+- Chart only shows for analyses with submissions — empty analyses show "No bidder data available"
+- Stop button stops client-side streaming but the server-side LLM call continues (no abort signal sent to the API)
+- Next steps: add server-side abort via AbortController, export chart as image, cross-session comparison, extraction editing, PDF export

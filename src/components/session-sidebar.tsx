@@ -5,7 +5,7 @@ import { useAppStore, SessionSummary } from '@/lib/store'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { Plus, MessageSquare, Trash2, FileStack, Sparkles, X, Search, Activity } from 'lucide-react'
+import { Plus, MessageSquare, Trash2, FileStack, Sparkles, X, Search, Activity, Pencil } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { formatDistanceToNow } from 'date-fns'
 import { ThemeToggle } from './theme-toggle'
@@ -50,6 +50,8 @@ export function SessionSidebar() {
 
   const [searchQuery, setSearchQuery] = useState('')
   const [showDashboard, setShowDashboard] = useState(false)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editTitle, setEditTitle] = useState('')
 
   useEffect(() => {
     fetchSessions().then(setSessions).catch(console.error)
@@ -82,6 +84,40 @@ export function SessionSidebar() {
     const updated = sessions.filter((s) => s.id !== id)
     setSessions(updated)
     if (currentSession?.id === id) setCurrentSession(null)
+  }
+
+  const handleStartRename = (s: SessionSummary, e: React.MouseEvent) => {
+    e.stopPropagation()
+    setEditingId(s.id)
+    setEditTitle(s.title)
+  }
+
+  const handleSaveRename = async (id: string, e?: React.MouseEvent) => {
+    e?.stopPropagation()
+    if (!editTitle.trim()) {
+      setEditingId(null)
+      return
+    }
+    try {
+      await fetch(`/api/sessions/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: editTitle.trim() }),
+      })
+      setSessions(sessions.map((s) => (s.id === id ? { ...s, title: editTitle.trim() } : s)))
+      if (currentSession?.id === id) {
+        setCurrentSession({ ...currentSession, title: editTitle.trim() })
+      }
+    } catch {}
+    setEditingId(null)
+  }
+
+  const handleRenameKeyDown = (e: React.KeyboardEvent, id: string) => {
+    if (e.key === 'Enter') {
+      handleSaveRename(id)
+    } else if (e.key === 'Escape') {
+      setEditingId(null)
+    }
   }
 
   if (!sidebarOpen) return null
@@ -163,7 +199,7 @@ export function SessionSidebar() {
               key={s.id}
               role="button"
               tabIndex={0}
-              onClick={() => handleSelect(s.id)}
+              onClick={() => editingId !== s.id && handleSelect(s.id)}
               onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleSelect(s.id) } }}
               className={cn(
                 'group w-full text-left p-3 rounded-lg transition-colors border cursor-pointer',
@@ -181,27 +217,54 @@ export function SessionSidebar() {
                     )}
                   />
                   <div className="min-w-0 flex-1">
-                    <p className="text-xs font-medium truncate text-foreground">{s.title}</p>
-                    {s.summary && (
+                    {editingId === s.id ? (
+                      <Input
+                        type="text"
+                        value={editTitle}
+                        onChange={(e) => setEditTitle(e.target.value)}
+                        onKeyDown={(e) => handleRenameKeyDown(e, s.id)}
+                        onBlur={() => handleSaveRename(s.id)}
+                        onClick={(e) => e.stopPropagation()}
+                        autoFocus
+                        className="h-6 text-xs py-0 px-1"
+                      />
+                    ) : (
+                      <p className="text-xs font-medium truncate text-foreground">{s.title}</p>
+                    )}
+                    {editingId !== s.id && s.summary && (
                       <p className="text-[10px] text-muted-foreground truncate mt-0.5">{s.summary}</p>
                     )}
-                    <div className="flex items-center gap-2 mt-1">
-                      <span className="text-[9px] text-muted-foreground">
-                        {formatDistanceToNow(new Date(s.updatedAt), { addSuffix: true })}
-                      </span>
-                      <span className="text-[9px] text-muted-foreground">·</span>
-                      <span className="text-[9px] text-muted-foreground">
-                        {s._count?.documents ?? 0} doc{(s._count?.documents ?? 0) !== 1 ? 's' : ''}
-                      </span>
-                    </div>
+                    {editingId !== s.id && (
+                      <div className="flex items-center gap-2 mt-1">
+                        <span className="text-[9px] text-muted-foreground">
+                          {formatDistanceToNow(new Date(s.updatedAt), { addSuffix: true })}
+                        </span>
+                        <span className="text-[9px] text-muted-foreground">·</span>
+                        <span className="text-[9px] text-muted-foreground">
+                          {s._count?.documents ?? 0} doc{(s._count?.documents ?? 0) !== 1 ? 's' : ''}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 </div>
-                <button
-                  onClick={(e) => handleDelete(s.id, e)}
-                  className="opacity-0 group-hover:opacity-100 transition-opacity p-1 rounded hover:bg-rose-100 dark:hover:bg-rose-900/40"
-                >
-                  <Trash2 className="h-3 w-3 text-muted-foreground hover:text-rose-500" />
-                </button>
+                {editingId !== s.id && (
+                  <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <button
+                      onClick={(e) => handleStartRename(s, e)}
+                      className="p-1 rounded hover:bg-teal-100 dark:hover:bg-teal-900/40 text-muted-foreground hover:text-teal-500"
+                      title="Rename session"
+                    >
+                      <Pencil className="h-3 w-3" />
+                    </button>
+                    <button
+                      onClick={(e) => handleDelete(s.id, e)}
+                      className="p-1 rounded hover:bg-rose-100 dark:hover:bg-rose-900/40 text-muted-foreground hover:text-rose-500"
+                      title="Delete session"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           ))}

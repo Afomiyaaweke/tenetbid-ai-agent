@@ -13,6 +13,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { MarkdownRenderer } from './markdown-renderer'
 import { DropZone } from './drop-zone'
 import { ComparisonView, ComparisonResult } from './comparison-view'
+import { BidderChart } from './bidder-chart'
 import {
   FileText,
   BarChart3,
@@ -352,6 +353,48 @@ function AnalysisCard({ analysis }: { analysis: any }) {
     data = JSON.parse(analysis.content)
   } catch {}
 
+  // Normalize submissions to handle both legacy and new extraction formats
+  const normalizeSubmissions = (subs: any[]) => {
+    return subs.map((s: any) => {
+      // New format: bidderName is { value, confidence, sourcePage }
+      const bidderName = typeof s.bidderName === 'object' ? s.bidderName.value : s.bidderName
+      const sourcePage = typeof s.bidderName === 'object' ? s.bidderName.sourcePage : s.sourcePage
+
+      // Fields can be legacy (string values) or new (NormalizedPrice/NormalizedScore objects)
+      const getFieldRaw = (key: string): string => {
+        const f = s.fields?.[key]
+        if (!f) return ''
+        if (typeof f === 'string') return f
+        if (typeof f === 'object') return f.raw || String(f.value ?? '')
+        return String(f)
+      }
+      const getFieldNum = (key: string): number | undefined => {
+        const f = s.fields?.[key]
+        if (!f) return undefined
+        if (typeof f === 'object') return f.amount ?? f.value
+        if (typeof f === 'number') return f
+        const num = parseFloat(f)
+        return isNaN(num) ? undefined : num
+      }
+
+      return {
+        bidderName,
+        sourcePage: sourcePage || s.sourcePage || '',
+        bidPrice: getFieldNum('bidPrice'),
+        currency: s.fields?.bidPrice?.currency || 'USD',
+        technicalScore: getFieldNum('technicalScore'),
+        commercialScore: getFieldNum('commercialScore'),
+        totalScore: getFieldNum('totalScore'),
+        rank: typeof s.fields?.rank === 'object' ? s.fields.rank.value : s.fields?.rank,
+        complianceStatus: typeof s.fields?.complianceStatus === 'object' ? s.fields.complianceStatus.value : s.fields?.complianceStatus,
+        overallConfidence: s.overallConfidence,
+        rawFields: s.fields || {},
+      }
+    })
+  }
+
+  const submissions = data?.submissions ? normalizeSubmissions(data.submissions) : []
+
   return (
     <div className="rounded-lg border border-border bg-card overflow-hidden">
       <button
@@ -366,11 +409,16 @@ function AnalysisCard({ analysis }: { analysis: any }) {
               <span className="text-[10px] text-muted-foreground">
                 {new Date(analysis.createdAt).toLocaleDateString()}
               </span>
+              {data?.extractionMeta?.averageConfidence !== undefined && (
+                <Badge className="bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300 text-[10px] h-4 px-1.5">
+                  {Math.round(data.extractionMeta.averageConfidence * 100)}% conf
+                </Badge>
+              )}
             </div>
           </div>
-          {data?.submissions && (
+          {submissions.length > 0 && (
             <Badge className="bg-teal-100 text-teal-700 dark:bg-teal-900/40 dark:text-teal-300 text-[10px] h-4 px-1.5">
-              {data.submissions.length} bidders
+              {submissions.length} bidders
             </Badge>
           )}
         </div>
@@ -383,43 +431,103 @@ function AnalysisCard({ analysis }: { analysis: any }) {
               <p className="text-xs text-foreground leading-relaxed">{data.overallSummary}</p>
             </div>
           )}
+
+          {/* Bidder Chart */}
+          {submissions.length > 0 && (
+            <BidderChart bidders={submissions} tenderTitle={analysis.title} />
+          )}
+
+          {/* Tender Info */}
           {data.tenderInfo && Object.keys(data.tenderInfo).length > 0 && (
             <div>
               <p className="text-[10px] font-semibold text-muted-foreground uppercase mb-1">Tender Info</p>
               <div className="space-y-0.5">
-                {Object.entries(data.tenderInfo).filter(([_, v]) => v).map(([k, v]) => (
-                  <div key={k} className="flex justify-between gap-2 text-xs">
-                    <span className="text-muted-foreground capitalize">{k.replace(/([A-Z])/g, ' $1').trim()}:</span>
-                    <span className="text-foreground font-medium text-right">{String(v)}</span>
+                {Object.entries(data.tenderInfo)
+                  .filter(([_, v]) => v && (typeof v !== 'object' || v.value))
+                  .map(([k, v]: [string, any]) => (
+                    <div key={k} className="flex justify-between gap-2 text-xs">
+                      <span className="text-muted-foreground capitalize">{k.replace(/([A-Z])/g, ' $1').trim()}:</span>
+                      <span className="text-foreground font-medium text-right">
+                        {typeof v === 'object' ? v.value : String(v)}
+                      </span>
+                    </div>
+                  ))}
+              </div>
+            </div>
+          )}
+
+          {/* Submissions list */}
+          {submissions.length > 0 && (
+            <div>
+              <p className="text-[10px] font-semibold text-muted-foreground uppercase mb-1">
+                Submissions ({submissions.length})
+              </p>
+              <div className="space-y-1 max-h-60 overflow-y-auto">
+                {submissions.map((s: any, i: number) => (
+                  <div key={i} className="rounded-md bg-card border border-border p-2">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        {s.rank && (
+                          <Badge variant="outline" className="text-[9px] h-4 px-1 shrink-0">#{s.rank}</Badge>
+                        )}
+                        <p className="text-xs font-medium text-foreground truncate">{s.bidderName}</p>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {s.bidPrice && (
+                          <span className="text-[9px] text-emerald-600 font-medium">
+                            {s.currency} {s.bidPrice.toLocaleString()}
+                          </span>
+                        )}
+                        {s.sourcePage && (
+                          <Badge variant="secondary" className="text-[9px] h-4 px-1">p.{s.sourcePage}</Badge>
+                        )}
+                      </div>
+                    </div>
+                    <div className="mt-1 flex flex-wrap gap-2 text-[9px] text-muted-foreground">
+                      {s.totalScore !== undefined && (
+                        <span><span className="font-medium">Total:</span> {s.totalScore}</span>
+                      )}
+                      {s.technicalScore !== undefined && (
+                        <span><span className="font-medium">Tech:</span> {s.technicalScore}</span>
+                      )}
+                      {s.commercialScore !== undefined && (
+                        <span><span className="font-medium">Comm:</span> {s.commercialScore}</span>
+                      )}
+                      {s.complianceStatus && (
+                        <span><span className="font-medium">Compliance:</span> {s.complianceStatus}</span>
+                      )}
+                      {s.overallConfidence !== undefined && (
+                        <span className="text-teal-600">
+                          <span className="font-medium">Conf:</span> {Math.round(s.overallConfidence * 100)}%
+                        </span>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
             </div>
           )}
-          {data.submissions && data.submissions.length > 0 && (
-            <div>
-              <p className="text-[10px] font-semibold text-muted-foreground uppercase mb-1">
-                Submissions ({data.submissions.length})
-              </p>
-              <div className="space-y-1 max-h-60 overflow-y-auto">
-                {data.submissions.map((s: any, i: number) => (
-                  <div key={i} className="rounded-md bg-card border border-border p-2">
-                    <div className="flex items-center justify-between">
-                      <p className="text-xs font-medium text-foreground truncate">{s.bidderName}</p>
-                      <Badge variant="secondary" className="text-[9px] h-4 px-1">p.{s.sourcePage}</Badge>
-                    </div>
-                    {s.fields && Object.entries(s.fields).filter(([_, v]) => v).length > 0 && (
-                      <div className="mt-1 flex flex-wrap gap-1">
-                        {Object.entries(s.fields).filter(([_, v]) => v).slice(0, 4).map(([k, v]) => (
-                          <span key={k} className="text-[9px] text-muted-foreground">
-                            <span className="font-medium">{k}:</span> {String(v).slice(0, 30)}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                ))}
+
+          {/* Extraction meta */}
+          {data.extractionMeta && (
+            <div className="rounded-md bg-card border border-border p-2">
+              <p className="text-[10px] font-semibold text-muted-foreground uppercase mb-1">Extraction Quality</p>
+              <div className="grid grid-cols-2 gap-1 text-[10px]">
+                <div><span className="text-muted-foreground">Method:</span> <span className="text-foreground">{data.extractionMeta.method}</span></div>
+                <div><span className="text-muted-foreground">Passes:</span> <span className="text-foreground">{data.extractionMeta.passesCompleted}</span></div>
+                <div><span className="text-muted-foreground">Confidence:</span> <span className="text-foreground">{Math.round(data.extractionMeta.averageConfidence * 100)}%</span></div>
+                <div><span className="text-muted-foreground">Time:</span> <span className="text-foreground">{(data.extractionMeta.extractionTimeMs / 1000).toFixed(1)}s</span></div>
               </div>
+              {data.extractionMeta.gapsDetected?.length > 0 && (
+                <div className="mt-1.5 pt-1.5 border-t border-border">
+                  <p className="text-[9px] text-amber-600 font-medium mb-0.5">⚠ Gaps ({data.extractionMeta.gapsDetected.length}):</p>
+                  <div className="space-y-0.5">
+                    {data.extractionMeta.gapsDetected.slice(0, 4).map((g: string, i: number) => (
+                      <p key={i} className="text-[9px] text-muted-foreground">• {g}</p>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>

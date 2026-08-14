@@ -23,6 +23,7 @@ import {
   Keyboard,
   Copy,
   Check,
+  Square,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
@@ -469,14 +470,30 @@ export function ChatPanel() {
               className="flex-1 min-h-[40px] max-h-32 resize-none"
               rows={1}
             />
-            <Button
-              onClick={handleSend}
-              disabled={!input.trim() || isStreaming}
-              className="h-10 w-10 shrink-0 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white"
-              size="icon"
-            >
-              {isStreaming ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-            </Button>
+            {isStreaming ? (
+              <Button
+                onClick={() => {
+                  setIsStreaming(false)
+                  resetStreamingMessage()
+                  toast.info('Generation stopped')
+                }}
+                className="h-10 w-10 shrink-0 bg-rose-600 hover:bg-rose-700 text-white"
+                size="icon"
+                title="Stop generation"
+              >
+                <Square className="h-4 w-4" />
+              </Button>
+            ) : (
+              <Button
+                onClick={handleSend}
+                disabled={!input.trim()}
+                className="h-10 w-10 shrink-0 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white"
+                size="icon"
+                title="Send message"
+              >
+                <Send className="h-4 w-4" />
+              </Button>
+            )}
           </div>
           <p className="text-[10px] text-muted-foreground text-center mt-1.5">
             The agent reasons visibly, calls tools, and grounds every answer in your docs with page citations.

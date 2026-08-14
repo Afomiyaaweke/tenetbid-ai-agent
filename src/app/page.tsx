@@ -1,6 +1,11 @@
 'use client'
 
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
+import { useAuthStore } from '@/lib/auth-store'
+import { LandingPage } from '@/components/landing-page'
+import { AuthModal } from '@/components/auth-modal'
+import { PricingModal } from '@/components/pricing-modal'
+import { SubscriptionGate } from '@/components/subscription-gate'
 import { SessionSidebar } from '@/components/session-sidebar'
 import { ChatPanel } from '@/components/chat-panel'
 import { AnalysisPanel } from '@/components/analysis-panel'
@@ -8,6 +13,9 @@ import { DocumentViewer } from '@/components/document-viewer'
 import { useAppStore } from '@/lib/store'
 
 export default function Home() {
+  const { user, view } = useAuthStore()
+  const [showGate, setShowGate] = useState(false)
+
   const sidebarOpen = useAppStore((s) => s.sidebarOpen)
   const rightPanelOpen = useAppStore((s) => s.rightPanelOpen)
   const docViewer = useAppStore((s) => s.docViewer)
@@ -27,20 +35,36 @@ export default function Home() {
     return () => window.removeEventListener('open-doc-viewer', handler)
   }, [openDocViewer])
 
+  // Show landing page if not signed in
+  if (!user || view === 'landing') {
+    return (
+      <>
+        <LandingPage />
+        <AuthModal />
+        <PricingModal />
+      </>
+    )
+  }
+
+  // Show the app
   return (
-    <div className="h-screen w-screen flex overflow-hidden bg-background text-foreground">
-      {sidebarOpen && <SessionSidebar />}
-      <ChatPanel />
-      {rightPanelOpen && <AnalysisPanel />}
-      {docViewer.open && docViewer.docId && docViewer.docFilename && currentSession && (
-        <DocumentViewer
-          sessionId={currentSession.id}
-          docId={docViewer.docId}
-          docFilename={docViewer.docFilename}
-          initialPage={docViewer.initialPage}
-          onClose={closeDocViewer}
-        />
-      )}
-    </div>
+    <>
+      <div className="h-screen w-screen flex overflow-hidden bg-background text-foreground">
+        {sidebarOpen && <SessionSidebar />}
+        <ChatPanel onLimitReached={() => setShowGate(true)} />
+        {rightPanelOpen && <AnalysisPanel />}
+        {docViewer.open && docViewer.docId && docViewer.docFilename && currentSession && (
+          <DocumentViewer
+            sessionId={currentSession.id}
+            docId={docViewer.docId}
+            docFilename={docViewer.docFilename}
+            initialPage={docViewer.initialPage}
+            onClose={closeDocViewer}
+          />
+        )}
+      </div>
+      <PricingModal />
+      {showGate && <SubscriptionGate onClose={() => setShowGate(false)} />}
+    </>
   )
 }

@@ -407,3 +407,87 @@ Unresolved Issues / Risks:
 - Chart only shows for analyses with submissions — empty analyses show "No bidder data available"
 - Stop button stops client-side streaming but the server-side LLM call continues (no abort signal sent to the API)
 - Next steps: add server-side abort via AbortController, export chart as image, cross-session comparison, extraction editing, PDF export
+
+---
+Task ID: 13
+Agent: Main (Z.ai Code)
+Task: Transform TenderMind into a subscription-style SaaS matching TenetBid design (dark mode + orange accents, landing page, pricing tiers, auth, subscription gating)
+
+Work Log:
+- **Reference Analysis**: Fetched and analyzed https://tenetbid.vercel.app using web-reader skill + agent-browser + VLM. Key design elements: dark navy background (#0a0c14), orange accent (#f97316), hero with gradient headline, stats bar, feature cards grid, 3-step "How It Works", pricing tiers, community section, comprehensive footer.
+- **New Feature: Auth Store** (`src/lib/auth-store.ts`):
+  - Zustand store for user authentication and subscription state
+  - 3 plans: Starter (free, 10 messages), Professional ($29/mo, unlimited), Enterprise ($99/mo, team features)
+  - PLAN_FEATURES config with name, price, features, message limits
+  - localStorage persistence (auto sign-in on reload)
+  - canSendMessage() and incrementMessageCount() for gating
+- **New Feature: Landing Page** (`src/components/landing-page.tsx`):
+  - Full TenetBid-style dark mode landing page with orange gradient accents
+  - Navigation bar with Features/How It Works/Pricing links + Sign In/Get Started buttons
+  - Hero section: badge, gradient headline "Transform Your Tender Workflow", subheadline, CTA buttons, trust indicators
+  - Stats bar: 4 metrics (96% confidence, 4+ doc types, <2min, 100% citations) with orange icons
+  - Features grid: 6 feature cards (Claude-Style Agent, Multi-Pass Extraction, Bidder Charts, Doc Generation, Tender Comparison, Page Citations) with colored icons
+  - How It Works: 3 steps (Create Account, Upload & Analyze, Generate & Win) with numbered badges
+  - Pricing section: 3 tiers (Starter/Professional/Enterprise) with "Most Popular" badge on Pro
+  - CTA section with gradient card
+  - Comprehensive footer with Product/Company/Contact columns
+- **New Feature: Auth Modal** (`src/components/auth-modal.tsx`):
+  - Sign in / sign up toggle with name/email/password fields
+  - "Try Demo Account" button for instant access
+  - "Continue with GitHub" button (placeholder)
+  - Dark theme matching the landing page
+  - Auto-loads saved auth on mount
+- **New Feature: Pricing Modal** (`src/components/pricing-modal.tsx`):
+  - Upgrade modal accessible from user menu
+  - Shows all 3 plans with features, current plan badge
+  - "Most Popular" highlight on Professional
+  - Upgrade/Downgrade buttons (current plan disabled)
+  - Usage indicator for free tier (X/10 messages with progress bar)
+- **New Feature: User Menu** (`src/components/user-menu.tsx`):
+  - Dropdown in sidebar footer showing user avatar, name, email
+  - Current plan badge with gradient color
+  - Message usage progress bar (free tier)
+  - Upgrade Plan, Billing & Plans, Settings, Sign Out actions
+- **New Feature: Subscription Gate** (`src/components/subscription-gate.tsx`):
+  - Modal shown when free users hit their 10-message limit
+  - Lock icon, usage indicator, Professional plan highlight
+  - Upgrade button directly upgrades to Pro
+  - "Compare all plans" link opens full pricing modal
+- **Integration** (updated `src/app/page.tsx`):
+  - View state: landing (not signed in) → app (signed in)
+  - Passes onLimitReached callback to ChatPanel
+  - Renders AuthModal, PricingModal, SubscriptionGate as overlays
+  - All existing app features (sidebar, chat, analysis panel, document viewer) preserved
+- **Chat Panel Update** (updated `src/components/chat-panel.tsx`):
+  - Added subscription check in handleSend: if !canSendMessage(), shows gate + toast error
+  - Increments message count on each send
+  - Accepts onLimitReached prop for showing the subscription gate
+- **Sidebar Update** (updated `src/components/session-sidebar.tsx`):
+  - Added UserMenu to the footer (replaces "Powered by Z.ai" text)
+  - Shows user avatar, name, email, plan badge, usage, and actions
+
+Stage Summary:
+- ✅ Landing page verified: VLM confirmed "dark-themed design with deep navy background, vibrant orange highlights, hero with gradient headline, stats bar, features grid, 3-step process, pricing tiers, CTA banner, comprehensive footer"
+- ✅ Auth flow verified: Get Started → modal appears → "Try Demo Account" → signs in → app loads
+- ✅ User menu verified: shows "Demo User demo@tendermind.ai", "Current Plan: Starter", "Messages used: 0/10", Upgrade/Billing/Settings/Sign Out
+- ✅ Pricing modal verified: 3 tiers displayed, "Most Popular" on Professional, upgrade button works
+- ✅ Upgrade verified: "Upgraded to Professional! 🎉", plan badge changes to "Professional"
+- ✅ Sign out verified: returns to landing page
+- ✅ No console errors
+- ✅ ESLint passes with zero errors
+- ✅ Server stable on port 3000
+
+Current Project Status:
+- TenderMind AI is now a full subscription-style SaaS product with:
+  - TenetBid-inspired dark mode + orange accent landing page
+  - 3-tier pricing (Starter free / Professional $29 / Enterprise $99)
+  - Auth system with sign-in/sign-up/demo account (localStorage-based)
+  - Subscription gating: free tier limited to 10 messages, upgrade modal on limit
+  - User menu with plan badge, usage tracking, and upgrade flow
+  - All existing agent features preserved (Claude-style reasoning, multi-pass extraction, charts, document viewer, comparison, etc.)
+
+Unresolved Issues / Risks:
+- Auth is localStorage-based (simulated) — no real backend auth/payment processing
+- Free tier message limit resets only on manual upgrade (no monthly reset logic)
+- No real payment integration (Stripe, etc.) — upgrades are instant and free
+- Next steps: add real auth (NextAuth.js), Stripe payment integration, monthly usage reset, team collaboration for Enterprise

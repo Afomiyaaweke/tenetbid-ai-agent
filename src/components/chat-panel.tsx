@@ -30,6 +30,7 @@ import { toast } from 'sonner'
 import { fetchSession, createSession } from './session-sidebar'
 import { useKeyboardShortcuts } from '@/hooks/use-keyboard-shortcuts'
 import { QuickStatsBar } from './quick-stats-bar'
+import { useAuthStore } from '@/lib/auth-store'
 
 interface UploadFile {
   file: File
@@ -107,7 +108,7 @@ function parseSavedMessage(m: any): AgentMessage {
   }
 }
 
-export function ChatPanel() {
+export function ChatPanel({ onLimitReached }: { onLimitReached?: () => void }) {
   const {
     currentSession,
     setCurrentSession,
@@ -121,6 +122,7 @@ export function ChatPanel() {
     rightPanelOpen,
     setRightPanelOpen,
   } = useAppStore()
+  const { user, incrementMessageCount, canSendMessage } = useAuthStore()
 
   const [input, setInput] = useState('')
   const [pendingFiles, setPendingFiles] = useState<UploadFile[]>([])
@@ -200,6 +202,15 @@ export function ChatPanel() {
   const handleSend = async (overrideMessage?: string) => {
     const messageText = (overrideMessage ?? input).trim()
     if (!currentSession || !messageText || isStreaming) return
+
+    // Subscription check
+    if (!canSendMessage()) {
+      onLimitReached?.()
+      toast.error('You have reached your free message limit. Upgrade to continue.')
+      return
+    }
+    incrementMessageCount()
+
     if (pendingFiles.length > 0) await uploadFiles()
 
     const message = messageText

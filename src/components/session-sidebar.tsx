@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils'
 import { formatDistanceToNow } from 'date-fns'
 import { ThemeToggle } from './theme-toggle'
 import { Dashboard } from './dashboard'
+import { UserMenu } from './user-menu'
 
 async function fetchSessions() {
   const res = await fetch('/api/sessions?limit=100')
@@ -282,9 +283,7 @@ export function SessionSidebar() {
           <Activity className="h-3 w-3" />
           View Dashboard
         </Button>
-        <p className="text-[10px] text-muted-foreground text-center">
-          Powered by Z.ai · Tender analysis with page citations
-        </p>
+        <UserMenu />
       </div>
 
       {showDashboard && <Dashboard onClose={() => setShowDashboard(false)} />}

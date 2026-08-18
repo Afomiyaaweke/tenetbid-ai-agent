@@ -1,0 +1,671 @@
+     1→'use client'
+     2→
+     3→import { useEffect, useRef, useState, useCallback } from 'react'
+     4→import { useAppStore } from '@/lib/store'
+     5→import { AgentMessageRenderer, AgentMessage } from './agent-message-renderer'
+     6→import { MarkdownRenderer } from './markdown-renderer'
+     7→import { Button } from '@/components/ui/button'
+     8→import { Textarea } from '@/components/ui/textarea'
+     9→import { Badge } from '@/components/ui/badge'
+    10→import {
+    11→  Send,
+    12→  Paperclip,
+    13→  Sparkles,
+    14→  FileSearch,
+    15→  FilePlus2,
+    16→  PanelLeftOpen,
+    17→  PanelRightOpen,
+    18→  Loader2,
+    19→  X,
+    20→  ChevronRight,
+    21→  Brain,
+    22→  Zap,
+    23→  Keyboard,
+    24→  Copy,
+    25→  Check,
+    26→  Square,
+    27→} from 'lucide-react'
+    28→import { cn } from '@/lib/utils'
+    29→import { toast } from 'sonner'
+    30→import { fetchSession, createSession } from './session-sidebar'
+    31→import { useKeyboardShortcuts } from '@/hooks/use-keyboard-shortcuts'
+    32→import { QuickStatsBar } from './quick-stats-bar'
+    33→import { useAuthStore } from '@/lib/auth-store'
+    34→
+    35→interface UploadFile {
+    36→  file: File
+    37→  category: string
+    38→}
+    39→
+    40→const CATEGORY_OPTIONS = [
+    41→  { value: 'tender', label: 'Tender Result', color: 'bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300' },
+    42→  { value: 'submission', label: 'Submission', color: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300' },
+    43→  { value: 'reference', label: 'Reference', color: 'bg-teal-100 text-teal-700 dark:bg-teal-900/40 dark:text-teal-300' },
+    44→  { value: 'support', label: 'Support (Company)', color: 'bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300' },
+    45→]
+    46→
+    47→// Parse persisted events + content into an AgentMessage for rendering saved messages
+    48→function parseSavedMessage(m: any): AgentMessage {
+    49→  let events: any[] = []
+    50→  let citations: any[] = []
+    51→  let confidence: number | undefined
+    52→  let intent: string | undefined
+    53→  let plan: { id: string; description: string; tool?: string }[] | undefined
+    54→  const toolCalls: any[] = []
+    55→
+    56→  try { events = JSON.parse(m.events || '[]') } catch {}
+    57→  try { citations = JSON.parse(m.citations || '[]') } catch {}
+    58→  try {
+    59→    const conf = JSON.parse(m.confidence || '{}')
+    60→    confidence = conf.value
+    61→  } catch {}
+    62→
+    63→  intent = m.intent
+    64→
+    65→  for (const e of events) {
+    66→    if (e.type === 'plan') plan = e.steps
+    67→    if (e.type === 'tool_call_start') {
+    68→      toolCalls.push({
+    69→        callId: e.callId,
+    70→        tool: e.tool,
+    71→        args: e.args,
+    72→        progress: [],
+    73→        status: 'running',
+    74→      })
+    75→    }
+    76→    if (e.type === 'tool_result') {
+    77→      const tc = toolCalls.find((t) => t.callId === e.callId)
+    78→      if (tc) {
+    79→        tc.result = { summary: e.summary, data: e.data, artifact: e.artifact }
+    80→        tc.status = 'success'
+    81→      }
+    82→    }
+    83→    if (e.type === 'tool_call_end') {
+    84→      const tc = toolCalls.find((t) => t.callId === e.callId)
+    85→      if (tc) {
+    86→        tc.status = e.status === 'success' ? 'success' : 'error'
+    87→        // If errored without a result, synthesize an error result so the card shows the right text
+    88→        if (tc.status === 'error' && !tc.result) {
+    89→          tc.result = { summary: e.error || 'Tool failed without producing a result.' }
+    90→        }
+    91→        if (e.error) tc.error = e.error
+    92→      }
+    93→    }
+    94→    if (e.type === 'confidence') confidence = e.value
+    95→  }
+    96→
+    97→  return {
+    98→    intent,
+    99→    thinking: m.thinking || '',
+   100→    plan,
+   101→    toolCalls,
+   102→    answer: m.content || '',
+   103→    isThinking: false,
+   104→    isAnswering: false,
+   105→    citations,
+   106→    confidence,
+   107→    done: true,
+   108→  }
+   109→}
+   110→
+   111→export function ChatPanel({ onLimitReached }: { onLimitReached?: () => void }) {
+   112→  const {
+   113→    currentSession,
+   114→    setCurrentSession,
+   115→    isStreaming,
+   116→    setIsStreaming,
+   117→    streamingMessage,
+   118→    resetStreamingMessage,
+   119→    applyEvent,
+   120→    sidebarOpen,
+   121→    setSidebarOpen,
+   122→    rightPanelOpen,
+   123→    setRightPanelOpen,
+   124→  } = useAppStore()
+   125→  const { user, incrementMessageCount, canSendMessage } = useAuthStore()
+   126→
+   127→  const [input, setInput] = useState('')
+   128→  const [pendingFiles, setPendingFiles] = useState<UploadFile[]>([])
+   129→  const [uploading, setUploading] = useState(false)
+   130→  const [selectedCategory, setSelectedCategory] = useState('tender')
+   131→  const [showShortcuts, setShowShortcuts] = useState(false)
+   132→  const scrollRef = useRef<HTMLDivElement>(null)
+   133→  const fileInputRef = useRef<HTMLInputElement>(null)
+   134→  const textareaRef = useRef<HTMLTextAreaElement>(null)
+   135→
+   136→  // Keyboard shortcuts
+   137→  useKeyboardShortcuts({
+   138→    onNewSession: async () => {
+   139→      const s = await createSession()
+   140→      setCurrentSession({ ...s, messages: [], documents: [], analyses: [], artifacts: [] } as any)
+   141→      toast.success('New session created')
+   142→    },
+   143→    onFocusInput: () => textareaRef.current?.focus(),
+   144→    onCancelStream: () => {
+   145→      if (isStreaming) {
+   146→        setIsStreaming(false)
+   147→        resetStreamingMessage()
+   148→        toast.info('Streaming cancelled')
+   149→      }
+   150→    },
+   151→    onToggleSidebar: () => setSidebarOpen(!sidebarOpen),
+   152→    onToggleRightPanel: () => setRightPanelOpen(!rightPanelOpen),
+   153→    onShowShortcuts: () => setShowShortcuts(true),
+   154→  })
+   155→
+   156→  useEffect(() => {
+   157→    if (scrollRef.current) {
+   158→      scrollRef.current.scrollTop = scrollRef.current.scrollHeight
+   159→    }
+   160→  }, [currentSession?.messages, streamingMessage, isStreaming])
+   161→
+   162→  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+   163→    const files = Array.from(e.target.files || [])
+   164→    const newFiles = files.map((file) => ({ file, category: selectedCategory }))
+   165→    setPendingFiles((prev) => [...prev, ...newFiles])
+   166→    if (fileInputRef.current) fileInputRef.current.value = ''
+   167→  }
+   168→
+   169→  const removePendingFile = (idx: number) => {
+   170→    setPendingFiles((prev) => prev.filter((_, i) => i !== idx))
+   171→  }
+   172→
+   173→  const changePendingCategory = (idx: number, category: string) => {
+   174→    setPendingFiles((prev) => prev.map((f, i) => (i === idx ? { ...f, category } : f)))
+   175→  }
+   176→
+   177→  const uploadFiles = async () => {
+   178→    if (!currentSession || pendingFiles.length === 0) return
+   179→    setUploading(true)
+   180→    try {
+   181→      const formData = new FormData()
+   182→      for (const pf of pendingFiles) formData.append('files', pf.file)
+   183→      const categories = pendingFiles.map((f) => f.category)
+   184→      formData.append('category', categories[categories.length - 1])
+   185→      const res = await fetch(`/api/sessions/${currentSession.id}/documents`, {
+   186→        method: 'POST',
+   187→        body: formData,
+   188→      })
+   189→      if (!res.ok) throw new Error('Upload failed')
+   190→      const data = await res.json()
+   191→      const updated = await fetchSession(currentSession.id)
+   192→      setCurrentSession(updated)
+   193→      setPendingFiles([])
+   194→      toast.success(`${data.documents?.length || pendingFiles.length} file(s) uploaded & indexed`)
+   195→    } catch (e: any) {
+   196→      toast.error(`Upload failed: ${e?.message}`)
+   197→    } finally {
+   198→      setUploading(false)
+   199→    }
+   200→  }
+   201→
+   202→  const handleSend = async (overrideMessage?: string) => {
+   203→    const messageText = (overrideMessage ?? input).trim()
+   204→    if (!currentSession || !messageText || isStreaming) return
+   205→
+   206→    // Subscription check
+   207→    if (!canSendMessage()) {
+   208→      onLimitReached?.()
+   209→      toast.error('You have reached your free message limit. Upgrade to continue.')
+   210→      return
+   211→    }
+   212→    incrementMessageCount()
+   213→
+   214→    if (pendingFiles.length > 0) await uploadFiles()
+   215→
+   216→    const message = messageText
+   217→    setInput('')
+   218→    setIsStreaming(true)
+   219→    resetStreamingMessage()
+   220→
+   221→    const optimisticUser = {
+   222→      id: `temp-${Date.now()}`,
+   223→      sessionId: currentSession.id,
+   224→      role: 'user',
+   225→      content: message,
+   226→      thinking: '',
+   227→      events: '[]',
+   228→      citations: '[]',
+   229→      intent: 'chat',
+   230→      confidence: '{}',
+   231→      createdAt: new Date().toISOString(),
+   232→    }
+   233→    setCurrentSession({
+   234→      ...currentSession,
+   235→      messages: [...currentSession.messages, optimisticUser],
+   236→    })
+   237→
+   238→    try {
+   239→      const res = await fetch(`/api/sessions/${currentSession.id}/messages`, {
+   240→        method: 'POST',
+   241→        headers: { 'Content-Type': 'application/json' },
+   242→        body: JSON.stringify({ sessionId: currentSession.id, message }),
+   243→      })
+   244→      if (!res.ok) throw new Error('Chat request failed')
+   245→
+   246→      const reader = res.body?.getReader()
+   247→      const decoder = new TextDecoder()
+   248→      let buffer = ''
+   249→
+   250→      while (reader) {
+   251→        const { done, value } = await reader.read()
+   252→        if (done) break
+   253→        buffer += decoder.decode(value, { stream: true })
+   254→        const lines = buffer.split('\n')
+   255→        buffer = lines.pop() || ''
+   256→        for (const line of lines) {
+   257→          if (line.startsWith('data: ')) {
+   258→            try {
+   259→              const evt = JSON.parse(line.slice(6))
+   260→              if (evt.type === 'error') toast.error(evt.message)
+   261→              applyEvent(evt)
+   262→            } catch {}
+   263→          }
+   264→        }
+   265→      }
+   266→
+   267→      const updated = await fetchSession(currentSession.id)
+   268→      setCurrentSession(updated)
+   269→    } catch (e: any) {
+   270→      toast.error(`Failed: ${e?.message}`)
+   271→    } finally {
+   272→      setIsStreaming(false)
+   273→      resetStreamingMessage()
+   274→    }
+   275→  }
+   276→
+   277→  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+   278→    if (e.key === 'Enter' && !e.shiftKey) {
+   279→      e.preventDefault()
+   280→      handleSend()
+   281→    }
+   282→  }
+   283→
+   284→  const handleQuickAction = (action: 'analyze' | 'generate-doc' | 'extract') => {
+   285→    if (!currentSession) return
+   286→    if (action === 'analyze') {
+   287→      setInput('Analyze the tender result document(s). Extract all bidder submissions with prices, scores, ranks, compliance, and page citations. Generate the Excel report.')
+   288→    } else if (action === 'generate-doc') {
+   289→      setInput('Generate a complete application/bid document for my company based on the tender analysis and my supporting documents.')
+   290→    } else {
+   291→      setInput('List all bidders and their total scores in a table, with page citations.')
+   292→    }
+   293→    textareaRef.current?.focus()
+   294→  }
+   295→
+   296→  if (!currentSession) {
+   297→    return (
+   298→      <div className="flex-1 flex flex-col bg-background">
+   299→        <Header
+   300→          sidebarOpen={sidebarOpen}
+   301→          setSidebarOpen={setSidebarOpen}
+   302→          rightPanelOpen={rightPanelOpen}
+   303→          setRightPanelOpen={setRightPanelOpen}
+   304→          onShowShortcuts={() => setShowShortcuts(true)}
+   305→        />
+   306→        <div className="flex-1 flex items-center justify-center p-8">
+   307→          <div className="max-w-2xl text-center">
+   308→            <div className="inline-flex rounded-2xl bg-gradient-to-br from-teal-500 to-emerald-600 p-3 shadow-lg mb-4">
+   309→              <Brain className="h-8 w-8 text-white" />
+   310→            </div>
+   311→            <h2 className="text-3xl font-bold tracking-tight text-foreground mb-2">
+   312→              TenetBid AI Agent
+   313→            </h2>
+   314→            <p className="text-muted-foreground mb-2">
+   315→              A Claude-style agentic system that reasons, calls tools, and extracts tender data with confidence scoring.
+   316→            </p>
+   317→            <div className="inline-flex items-center gap-1.5 rounded-full bg-violet-100 dark:bg-violet-900/40 text-violet-700 dark:text-violet-300 px-3 py-1 text-xs mb-6">
+   318→              <Zap className="h-3 w-3" />
+   319→              Multi-pass extraction · Tool use · Visible reasoning
+   320→            </div>
+   321→            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-8">
+   322→              <FeatureCard
+   323→                icon={<FileSearch className="h-5 w-5" />}
+   324→                title="Reasoned Analysis"
+   325→                desc="The agent thinks, plans, then runs multi-pass extraction with confidence scores on every field."
+   326→              />
+   327→              <FeatureCard
+   328→                icon={<FilePlus2 className="h-5 w-5" />}
+   329→                title="Tool-Calling Agent"
+   330→                desc="Searches documents, reads pages, extracts bidders, generates Excel & DOCX — all visible in the chat."
+   331→              />
+   332→              <FeatureCard
+   333→                icon={<Sparkles className="h-5 w-5" />}
+   334→                title="Production Quality"
+   335→                desc="Schema-driven extraction, field normalization, gap detection, and cross-reference verification."
+   336→              />
+   337→            </div>
+   338→          </div>
+   339→        </div>
+   340→      </div>
+   341→    )
+   342→  }
+   343→
+   344→  const messages = currentSession.messages || []
+   345→  const hasDocuments = (currentSession.documents || []).length > 0
+   346→
+   347→  return (
+   348→    <div className="flex-1 flex flex-col bg-background min-w-0">
+   349→      <Header
+   350→        sidebarOpen={sidebarOpen}
+   351→        setSidebarOpen={setSidebarOpen}
+   352→        rightPanelOpen={rightPanelOpen}
+   353→        setRightPanelOpen={setRightPanelOpen}
+   354→        title={currentSession.title}
+   355→        onShowShortcuts={() => setShowShortcuts(true)}
+   356→      />
+   357→      <QuickStatsBar sessionId={currentSession.id} />
+   358→
+   359→      {/* Messages */}
+   360→      <div ref={scrollRef} className="flex-1 overflow-y-auto">
+   361→        <div className="max-w-3xl mx-auto px-4 py-6 space-y-6">
+   362→          {messages.length === 0 && (
+   363→            <EmptyChatState onAnalyze={() => handleQuickAction('analyze')} hasDocuments={hasDocuments} />
+   364→          )}
+   365→          {messages.map((m, idx) =>
+   366→            m.role === 'user' ? (
+   367→              <UserBubble key={m.id} content={m.content} timestamp={m.createdAt} />
+   368→            ) : (
+   369→              <AgentBubble key={m.id} timestamp={m.createdAt}>
+   370→                <AgentMessageRenderer
+   371→                  msg={parseSavedMessage(m)}
+   372→                  onRegenerate={() => {
+   373→                    // Find the preceding user message and re-send it
+   374→                    const prevUser = messages.slice(0, idx).reverse().find((x) => x.role === 'user')
+   375→                    if (prevUser) {
+   376→                      handleSend(prevUser.content)
+   377→                    }
+   378→                  }}
+   379→                />
+   380→              </AgentBubble>
+   381→            )
+   382→          )}
+   383→          {isStreaming && (
+   384→            <AgentBubble streaming>
+   385→              <AgentMessageRenderer msg={streamingMessage as AgentMessage} />
+   386→            </AgentBubble>
+   387→          )}
+   388→        </div>
+   389→      </div>
+   390→
+   391→      {/* Input area */}
+   392→      <div className="border-t border-border bg-card/80 backdrop-blur">
+   393→        <div className="max-w-3xl mx-auto px-4 py-3">
+   394→          {pendingFiles.length > 0 && (
+   395→            <div className="mb-2 flex flex-wrap gap-2 p-2 rounded-md border border-border bg-muted/40">
+   396→              {pendingFiles.map((pf, idx) => (
+   397→                <div key={idx} className="flex items-center gap-1.5 rounded-md bg-card border border-border px-2 py-1 text-xs">
+   398→                  <Paperclip className="h-3 w-3 text-muted-foreground" />
+   399→                  <span className="truncate max-w-[120px]">{pf.file.name}</span>
+   400→                  <select
+   401→                    value={pf.category}
+   402→                    onChange={(e) => changePendingCategory(idx, e.target.value)}
+   403→                    className="text-[10px] bg-transparent border-0 outline-none cursor-pointer"
+   404→                  >
+   405→                    {CATEGORY_OPTIONS.map((o) => (
+   406→                      <option key={o.value} value={o.value}>{o.label}</option>
+   407→                    ))}
+   408→                  </select>
+   409→                  <button onClick={() => removePendingFile(idx)} className="hover:text-rose-500">
+   410→                    <X className="h-3 w-3" />
+   411→                  </button>
+   412→                </div>
+   413→              ))}
+   414→              <Button
+   415→                size="sm"
+   416→                className="h-6 text-[10px] ml-auto bg-teal-600 hover:bg-teal-700 text-white"
+   417→                onClick={uploadFiles}
+   418→                disabled={uploading}
+   419→              >
+   420→                {uploading ? <><Loader2 className="h-3 w-3 animate-spin mr-1" /> Uploading...</> : 'Upload Now'}
+   421→              </Button>
+   422→            </div>
+   423→          )}
+   424→
+   425→          {hasDocuments && messages.length === 0 && (
+   426→            <div className="mb-2 flex flex-wrap gap-2">
+   427→              <Button variant="outline" size="sm" className="gap-1.5 text-xs h-7" onClick={() => handleQuickAction('analyze')}>
+   428→                <FileSearch className="h-3.5 w-3.5" /> Analyze Tender
+   429→              </Button>
+   430→              <Button variant="outline" size="sm" className="gap-1.5 text-xs h-7" onClick={() => handleQuickAction('extract')}>
+   431→                <FilePlus2 className="h-3.5 w-3.5" /> Extract Bidders
+   432→              </Button>
+   433→              <Button variant="outline" size="sm" className="gap-1.5 text-xs h-7" onClick={() => handleQuickAction('generate-doc')}>
+   434→                <Sparkles className="h-3.5 w-3.5" /> Generate App Doc
+   435→              </Button>
+   436→            </div>
+   437→          )}
+   438→
+   439→          <div className="flex items-center gap-1.5 mb-2 flex-wrap">
+   440→            <span className="text-[10px] text-muted-foreground">Next upload as:</span>
+   441→            {CATEGORY_OPTIONS.map((o) => (
+   442→              <button
+   443→                key={o.value}
+   444→                onClick={() => setSelectedCategory(o.value)}
+   445→                className={cn(
+   446→                  'text-[10px] px-2 py-0.5 rounded-full border transition-colors',
+   447→                  selectedCategory === o.value
+   448→                    ? o.color + ' border-transparent font-medium'
+   449→                    : 'border-border text-muted-foreground hover:bg-muted'
+   450→                )}
+   451→              >
+   452→                {o.label}
+   453→              </button>
+   454→            ))}
+   455→          </div>
+   456→
+   457→          <div className="flex items-end gap-2">
+   458→            <input
+   459→              ref={fileInputRef}
+   460→              type="file"
+   461→              multiple
+   462→              onChange={handleFileSelect}
+   463→              className="hidden"
+   464→              accept=".pdf,.docx,.doc,.txt,.md,.xlsx,.xls,.csv"
+   465→            />
+   466→            <Button
+   467→              variant="outline"
+   468→              size="icon"
+   469→              className="h-10 w-10 shrink-0"
+   470→              onClick={() => fileInputRef.current?.click()}
+   471→              title="Attach documents"
+   472→            >
+   473→              <Paperclip className="h-4 w-4" />
+   474→            </Button>
+   475→            <Textarea
+   476→              ref={textareaRef}
+   477→              value={input}
+   478→              onChange={(e) => setInput(e.target.value)}
+   479→              onKeyDown={handleKeyDown}
+   480→              placeholder="Ask the agent to analyze, extract, or generate — it will reason and use tools..."
+   481→              className="flex-1 min-h-[40px] max-h-32 resize-none"
+   482→              rows={1}
+   483→            />
+   484→            {isStreaming ? (
+   485→              <Button
+   486→                onClick={() => {
+   487→                  setIsStreaming(false)
+   488→                  resetStreamingMessage()
+   489→                  toast.info('Generation stopped')
+   490→                }}
+   491→                className="h-10 w-10 shrink-0 bg-rose-600 hover:bg-rose-700 text-white"
+   492→                size="icon"
+   493→                title="Stop generation"
+   494→              >
+   495→                <Square className="h-4 w-4" />
+   496→              </Button>
+   497→            ) : (
+   498→              <Button
+   499→                onClick={handleSend}
+   500→                disabled={!input.trim()}
+   501→                className="h-10 w-10 shrink-0 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white"
+   502→                size="icon"
+   503→                title="Send message"
+   504→              >
+   505→                <Send className="h-4 w-4" />
+   506→              </Button>
+   507→            )}
+   508→          </div>
+   509→          <p className="text-[10px] text-muted-foreground text-center mt-1.5">
+   510→            The agent reasons visibly, calls tools, and grounds every answer in your docs with page citations.
+   511→            Press <kbd className="px-1 py-0.5 text-[9px] rounded border border-border bg-muted font-mono">?</kbd> for shortcuts.
+   512→          </p>
+   513→        </div>
+   514→      </div>
+   515→
+   516→      {/* Keyboard shortcuts modal */}
+   517→      {showShortcuts && (
+   518→        <div
+   519→          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
+   520→          onClick={() => setShowShortcuts(false)}
+   521→        >
+   522→          <div
+   523→            className="bg-card border border-border rounded-xl shadow-2xl max-w-md w-full p-6"
+   524→            onClick={(e) => e.stopPropagation()}
+   525→          >
+   526→            <div className="flex items-center justify-between mb-4">
+   527→              <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
+   528→                <Keyboard className="h-4 w-4" /> Keyboard Shortcuts
+   529→              </h3>
+   530→              <button onClick={() => setShowShortcuts(false)} className="text-muted-foreground hover:text-foreground">
+   531→                <X className="h-4 w-4" />
+   532→              </button>
+   533→            </div>
+   534→            <div className="space-y-2">
+   535→              {[
+   536→                { keys: ['Ctrl', 'K'], label: 'New tender review session' },
+   537→                { keys: ['Ctrl', '/'], label: 'Focus chat input' },
+   538→                { keys: ['Ctrl', 'B'], label: 'Toggle sidebar' },
+   539→                { keys: ['Ctrl', 'J'], label: 'Toggle workspace panel' },
+   540→                { keys: ['Esc'], label: 'Cancel streaming' },
+   541→                { keys: ['Enter'], label: 'Send message' },
+   542→                { keys: ['Shift', 'Enter'], label: 'New line in message' },
+   543→              ].map((s, i) => (
+   544→                <div key={i} className="flex items-center justify-between py-1.5 border-b border-border/50 last:border-0">
+   545→                  <span className="text-xs text-foreground">{s.label}</span>
+   546→                  <div className="flex items-center gap-1">
+   547→                    {s.keys.map((k, j) => (
+   548→                      <kbd key={j} className="px-1.5 py-0.5 text-[10px] rounded border border-border bg-muted font-mono text-foreground">
+   549→                        {k}
+   550→                      </kbd>
+   551→                    ))}
+   552→                  </div>
+   553→                </div>
+   554→              ))}
+   555→            </div>
+   556→          </div>
+   557→        </div>
+   558→      )}
+   559→    </div>
+   560→  )
+   561→}
+   562→
+   563→function Header({
+   564→  sidebarOpen,
+   565→  setSidebarOpen,
+   566→  rightPanelOpen,
+   567→  setRightPanelOpen,
+   568→  title,
+   569→  onShowShortcuts,
+   570→}: {
+   571→  sidebarOpen: boolean
+   572→  setSidebarOpen: (b: boolean) => void
+   573→  rightPanelOpen: boolean
+   574→  setRightPanelOpen: (b: boolean) => void
+   575→  title?: string
+   576→  onShowShortcuts?: () => void
+   577→}) {
+   578→  return (
+   579→    <header className="border-b border-border bg-card/80 backdrop-blur px-4 py-2.5 flex items-center justify-between">
+   580→      <div className="flex items-center gap-2">
+   581→        {!sidebarOpen && (
+   582→          <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setSidebarOpen(true)} title="Toggle sidebar (Ctrl+B)">
+   583→            <PanelLeftOpen className="h-4 w-4" />
+   584→          </Button>
+   585→        )}
+   586→        <div className="min-w-0">
+   587→          <h2 className="text-sm font-semibold truncate text-foreground">{title || 'TenetBid AI Agent'}</h2>
+   588→          <p className="text-[10px] text-muted-foreground">Reasoning · Tool use · Schema-driven extraction</p>
+   589→        </div>
+   590→      </div>
+   591→      <div className="flex items-center gap-1">
+   592→        {onShowShortcuts && (
+   593→          <Button variant="ghost" size="icon" className="h-8 w-8" onClick={onShowShortcuts} title="Keyboard shortcuts">
+   594→            <Keyboard className="h-4 w-4" />
+   595→          </Button>
+   596→        )}
+   597→        {!rightPanelOpen && (
+   598→          <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setRightPanelOpen(true)} title="Toggle workspace (Ctrl+J)">
+   599→            <PanelRightOpen className="h-4 w-4" />
+   600→          </Button>
+   601→        )}
+   602→      </div>
+   603→    </header>
+   604→  )
+   605→}
+   606→
+   607→function AgentBubble({ children, streaming, timestamp }: { children: React.ReactNode; streaming?: boolean; timestamp?: string }) {
+   608→  return (
+   609→    <div className="flex gap-3 group/msg">
+   610→      <div className="shrink-0 rounded-full p-2 h-8 w-8 flex items-center justify-center bg-gradient-to-br from-violet-500 to-teal-600 text-white">
+   611→        <Brain className="h-4 w-4" />
+   612→      </div>
+   613→      <div className="flex-1 min-w-0 rounded-xl px-4 py-3 bg-card border border-border">
+   614→        {children}
+   615→        {timestamp && !streaming && (
+   616→          <div className="text-[9px] text-muted-foreground mt-1 text-right">
+   617→            {new Date(timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+   618→          </div>
+   619→        )}
+   620→      </div>
+   621→    </div>
+   622→  )
+   623→}
+   624→
+   625→function UserBubble({ content, timestamp }: { content: string; timestamp?: string }) {
+   626→  return (
+   627→    <div className="flex gap-3 flex-row-reverse">
+   628→      <div className="shrink-0 rounded-full p-2 h-8 w-8 flex items-center justify-center text-xs font-medium bg-gradient-to-br from-teal-500 to-emerald-600 text-white">
+   629→        U
+   630→      </div>
+   631→      <div className="flex-1 min-w-0 rounded-xl px-4 py-3 bg-gradient-to-br from-teal-50 to-emerald-50 dark:from-teal-950/40 dark:to-emerald-950/40 border border-teal-200/50 dark:border-teal-800/40">
+   632→        <MarkdownRenderer content={content} />
+   633→      </div>
+   634→    </div>
+   635→  )
+   636→}
+   637→
+   638→function EmptyChatState({ onAnalyze, hasDocuments }: { onAnalyze: () => void; hasDocuments: boolean }) {
+   639→  return (
+   640→    <div className="text-center py-12">
+   641→      <div className="inline-flex rounded-2xl bg-gradient-to-br from-violet-500 to-teal-600 p-3 shadow-lg mb-4">
+   642→        <Brain className="h-8 w-8 text-white" />
+   643→      </div>
+   644→      <h3 className="text-xl font-semibold text-foreground mb-2">Start your tender review</h3>
+   645→      <p className="text-sm text-muted-foreground max-w-md mx-auto mb-6">
+   646→        {hasDocuments
+   647→          ? 'Your documents are indexed. The agent will reason about your request, plan steps, call tools, and extract data with confidence.'
+   648→          : 'Upload tender result documents. The agent thinks, plans, and runs multi-pass extraction with page citations and confidence scoring.'}
+   649→      </p>
+   650→      {hasDocuments && (
+   651→        <Button onClick={onAnalyze} className="gap-2 bg-gradient-to-r from-violet-600 to-teal-600 hover:from-violet-700 hover:to-teal-700 text-white">
+   652→          <FileSearch className="h-4 w-4" /> Run Agent Analysis
+   653→          <ChevronRight className="h-4 w-4" />
+   654→        </Button>
+   655→      )}
+   656→    </div>
+   657→  )
+   658→}
+   659→
+   660→function FeatureCard({ icon, title, desc }: { icon: React.ReactNode; title: string; desc: string }) {
+   661→  return (
+   662→    <div className="rounded-xl border border-border bg-card p-4 text-left hover:shadow-md transition-shadow">
+   663→      <div className="rounded-lg bg-teal-100 dark:bg-teal-900/40 text-teal-700 dark:text-teal-300 p-2 w-fit mb-2">
+   664→        {icon}
+   665→      </div>
+   666→      <h3 className="text-sm font-semibold text-foreground mb-1">{title}</h3>
+   667→      <p className="text-xs text-muted-foreground leading-relaxed">{desc}</p>
+   668→    </div>
+   669→  )
+   670→}
+   671→

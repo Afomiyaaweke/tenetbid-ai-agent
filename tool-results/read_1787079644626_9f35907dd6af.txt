@@ -1,0 +1,717 @@
+     1→     1→/**
+     2→     2→ * Agent tools and the ReAct-style agent loop.
+     3→     3→ *
+     4→     4→ * The agent classifies the user's intent, then runs a multi-step loop:
+     5→     5→ *   1. Thinking (visible reasoning, like Claude's thinking blocks)
+     6→     6→ *   2. Tool calls (search, extract, generate — visible cards)
+     7→     7→ *   3. Synthesis (final streamed answer)
+     8→     8→ *
+     9→     9→ * Each step emits structured events so the UI can render a rich,
+    10→    10→ * Claude-like experience rather than just streaming tokens.
+    11→    11→ */
+    12→    12→
+    13→    13→import { chat, streamChat, extractJson, ChatMessage, SYSTEM_PROMPT } from './ai'
+    14→    14→import { buildDocContext } from './document'
+    15→    15→import {
+    16→    16→  runFullExtraction,
+    17→    17→  ExtractionResult,
+    18→    18→  AgentDocRef,
+    19→    19→  normalizePrice,
+    20→    20→  normalizeScore,
+    21→    21→} from './extraction'
+    22→    22→import {
+    23→    23→  exportTenderAnalysisToExcel,
+    24→    24→  generateApplicationDocument,
+    25→    25→  artifactPath,
+    26→    26→  artifactPublicUrl,
+    27→    27→} from './agent'
+    28→    28→import { tenderAnalysisToSheets, generateExcel, ExcelSheet } from './excel'
+    29→    29→
+    30→    30→// ============================================================================
+    31→    31→// EVENT TYPES — streamed to the frontend
+    32→    32→// ============================================================================
+    33→    33→
+    34→    34→export type AgentEvent =
+    35→    35→  | { type: 'intent'; intent: Intent; confidence: number; reasoning: string }
+    36→    36→  | { type: 'thinking_start' }
+    37→    37→  | { type: 'thinking_delta'; content: string }
+    38→    38→  | { type: 'thinking_end' }
+    39→    39→  | { type: 'plan'; steps: PlanStep[] }
+    40→    40→  | { type: 'tool_call_start'; callId: string; tool: string; args: Record<string, any> }
+    41→    41→  | { type: 'tool_progress'; callId: string; message: string }
+    42→    42→  | { type: 'tool_result'; callId: string; tool: string; summary: string; data?: any; artifact?: { type: string; filename: string; url: string } }
+    43→    43→  | { type: 'tool_call_end'; callId: string; status: 'success' | 'error'; error?: string }
+    44→    44→  | { type: 'answer_start' }
+    45→    45→  | { type: 'answer_delta'; content: string }
+    46→    46→  | { type: 'answer_end' }
+    47→    47→  | { type: 'citations'; citations: { docId: string; filename: string; page: string }[] }
+    48→    48→  | { type: 'confidence'; value: number; note?: string }
+    49→    49→  | { type: 'error'; message: string }
+    50→    50→  | { type: 'done'; intent: Intent }
+    51→    51→
+    52→    52→export type Intent = 'chat' | 'analyze' | 'extract' | 'generate' | 'compare'
+    53→    53→
+    54→    54→export interface PlanStep {
+    55→    55→  id: string
+    56→    56→  description: string
+    57→    57→  tool?: string
+    58→    58→}
+    59→    59→
+    60→    60→// ============================================================================
+    61→    61→// AGENT CONTEXT
+    62→    62→// ============================================================================
+    63→    63→
+    64→    64→export interface AgentContext {
+    65→    65→  sessionId: string
+    66→    66→  docs: AgentDocRef[]
+    67→    67→  history: ChatMessage[]
+    68→    68→  userMessage: string
+    69→    69→  emit: (event: AgentEvent) => void
+    70→    70→}
+    71→    71→
+    72→    72→// ============================================================================
+    73→    73→// TOOL DEFINITIONS
+    74→    74→// ============================================================================
+    75→    75→
+    76→    76→interface ToolDef {
+    77→    77→  name: string
+    78→    78→  description: string
+    79→    79→  execute: (args: any, ctx: AgentContext, callId: string) => Promise<{ summary: string; data?: any; artifact?: { type: string; filename: string; url: string } }>
+    80→    80→}
+    81→    81→
+    82→    82→const tools: Record<string, ToolDef> = {
+    83→    83→  search_documents: {
+    84→    84→    name: 'search_documents',
+    85→    85→    description: 'Search uploaded documents for keywords and return matching passages with page citations.',
+    86→    86→    async execute(args, ctx, callId) {
+    87→    87→      const query = args.query as string
+    88→    88→      ctx.emit({ type: 'tool_progress', callId, message: `Searching for "${query}"...` })
+    89→    89→      const results: { docId: string; filename: string; page: number; snippet: string; score: number }[] = []
+    90→    90→      const q = query.toLowerCase()
+    91→    91→      const terms = q.split(/\s+/).filter((t) => t.length > 2)
+    92→    92→      for (const doc of ctx.docs) {
+    93→    93→        for (const pt of doc.pageTexts) {
+    94→    94→          const lower = pt.text.toLowerCase()
+    95→    95→          let score = 0
+    96→    96→          for (const t of terms) {
+    97→    97→            if (lower.includes(t)) score++
+    98→    98→          }
+    99→    99→          if (score > 0) {
+   100→   100→            // Find a relevant snippet around the first match
+   101→   101→            const idx = lower.indexOf(terms[0])
+   102→   102→            const start = Math.max(0, idx - 100)
+   103→   103→            const end = Math.min(pt.text.length, idx + 200)
+   104→   104→            results.push({
+   105→   105→              docId: doc.id,
+   106→   106→              filename: doc.filename,
+   107→   107→              page: pt.page,
+   108→   108→              snippet: pt.text.slice(start, end).replace(/\s+/g, ' ').trim(),
+   109→   109→              score,
+   110→   110→            })
+   111→   111→          }
+   112→   112→        }
+   113→   113→      }
+   114→   114→      results.sort((a, b) => b.score - a.score)
+   115→   115→      const top = results.slice(0, 8)
+   116→   116→      ctx.emit({ type: 'tool_progress', callId, message: `Found ${results.length} match(es) across ${new Set(top.map((r) => r.docId)).size} document(s).` })
+   117→   117→      return {
+   118→   118→        summary: `${results.length} passage(s) matched. Top: ${top[0]?.filename || 'none'} p.${top[0]?.page}.`,
+   119→   119→        data: { results: top },
+   120→   120→      }
+   121→   121→    },
+   122→   122→  },
+   123→   123→
+   124→   124→  read_page: {
+   125→   125→    name: 'read_page',
+   126→   126→    description: 'Read a specific page of a document in full.',
+   127→   127→    async execute(args, ctx, callId) {
+   128→   128→      const { docId, page } = args
+   129→   129→      ctx.emit({ type: 'tool_progress', callId, message: `Reading page ${page} of document...` })
+   130→   130→      const doc = ctx.docs.find((d) => d.id === docId)
+   131→   131→      if (!doc) return { summary: 'Document not found.' }
+   132→   132→      const pt = doc.pageTexts.find((p) => p.page === Number(page))
+   133→   133→      if (!pt) return { summary: 'Page not found.' }
+   134→   134→      ctx.emit({ type: 'tool_progress', callId, message: `Read ${pt.text.length} characters from p.${page}.` })
+   135→   135→      return {
+   136→   136→        summary: `Read page ${page} (${pt.text.length} chars).`,
+   137→   137→        data: { docId, filename: doc.filename, page: pt.page, text: pt.text },
+   138→   138→      }
+   139→   139→    },
+   140→   140→  },
+   141→   141→
+   142→   142→  extract_tender_analysis: {
+   143→   143→    name: 'extract_tender_analysis',
+   144→   144→    description: 'Run the full multi-pass tender extraction: bidders, metadata, key terms with confidence scoring.',
+   145→   145→    async execute(args, ctx, callId) {
+   146→   146→      const categories = (args.categories as string[]) || ['tender', 'submission', 'reference']
+   147→   147→      const docsToAnalyze = ctx.docs.filter((d) => categories.includes(d.category))
+   148→   148→      if (!docsToAnalyze.length) {
+   149→   149→        return { summary: 'No documents in the selected categories to analyze.' }
+   150→   150→      }
+   151→   151→      ctx.emit({ type: 'tool_progress', callId, message: `Running multi-pass extraction on ${docsToAnalyze.length} document(s)...` })
+   152→   152→
+   153→   153→      const result = await runFullExtraction(docsToAnalyze, (msg) => {
+   154→   154→        ctx.emit({ type: 'tool_progress', callId, message: msg })
+   155→   155→      })
+   156→   156→
+   157→   157→      // Generate Excel artifact
+   158→   158→      ctx.emit({ type: 'tool_progress', callId, message: 'Generating Excel workbook with 4 sheets...' })
+   159→   159→      const excelFilename = `tender_analysis_${Date.now()}.xlsx`
+   160→   160→      const excelPath = artifactPath(ctx.sessionId, excelFilename)
+   161→   161→      const legacyResult = convertExtractionToLegacy(result)
+   162→   162→      exportTenderAnalysisToExcel(legacyResult, excelPath, result.tenderTitle)
+   163→   163→      const excelUrl = artifactPublicUrl(ctx.sessionId, excelFilename)
+   164→   164→
+   165→   165→      ctx.emit({ type: 'tool_progress', callId, message: `Excel ready. ${result.submissions.length} bidders × ${result.keyTerms.length} terms.` })
+   166→   166→      ctx.emit({ type: 'confidence', value: result.extractionMeta.averageConfidence, note: `${result.extractionMeta.gapsDetected.length} gap(s) detected` })
+   167→   167→
+   168→   168→      return {
+   169→   169→        summary: `Extracted ${result.submissions.length} bidder(s), ${result.keyTerms.length} key term(s). Avg confidence: ${Math.round(result.extractionMeta.averageConfidence * 100)}%. Excel generated.`,
+   170→   170→        data: result,
+   171→   171→        artifact: { type: 'excel', filename: excelFilename, url: excelUrl },
+   172→   172→      }
+   173→   173→    },
+   174→   174→  },
+   175→   175→
+   176→   176→  generate_excel: {
+   177→   177→    name: 'generate_excel',
+   178→   178→    description: 'Generate a custom Excel workbook from extracted data.',
+   179→   179→    async execute(args, ctx, callId) {
+   180→   180→      const { sheets, filename, title } = args
+   181→   181→      // If no sheets provided, skip (extraction already generates one)
+   182→   182→      if (!sheets || !Array.isArray(sheets) || sheets.length === 0) {
+   183→   183→        ctx.emit({ type: 'tool_progress', callId, message: 'Skipped — Excel already generated by the extraction step.' })
+   184→   184→        return { summary: 'Skipped (Excel already generated by extraction).' }
+   185→   185→      }
+   186→   186→      ctx.emit({ type: 'tool_progress', callId, message: 'Building Excel workbook...' })
+   187→   187→      const realFilename = filename || `report_${Date.now()}.xlsx`
+   188→   188→      const path = artifactPath(ctx.sessionId, realFilename)
+   189→   189→      generateExcel(sheets as ExcelSheet[], path, { title: title || 'TenetBid Report' })
+   190→   190→      const url = artifactPublicUrl(ctx.sessionId, realFilename)
+   191→   191→      return {
+   192→   192→        summary: `Excel generated with ${sheets.length} sheet(s).`,
+   193→   193→        artifact: { type: 'excel', filename: realFilename, url },
+   194→   194→      }
+   195→   195→    },
+   196→   196→  },
+   197→   197→
+   198→   198→  generate_application_doc: {
+   199→   199→    name: 'generate_application_doc',
+   200→   200→    description: 'Generate a formal application/bid document from tender analysis + supporting docs.',
+   201→   201→    async execute(args, ctx, callId) {
+   202→   202→      const { applicantName, applicantAddress, applicantContact, extraInstructions } = args
+   203→   203→      ctx.emit({ type: 'tool_progress', callId, message: 'Loading tender analysis & support docs...' })
+   204→   204→
+   205→   205→      // Find tender docs and support docs
+   206→   206→      const tenderDocs = ctx.docs.filter((d) => ['tender', 'submission'].includes(d.category))
+   207→   207→      const supportDocs = ctx.docs.filter((d) => !['tender', 'submission'].includes(d.category))
+   208→   208→
+   209→   209→      if (!tenderDocs.length) {
+   210→   210→        return { summary: 'No tender documents found to base the application on.' }
+   211→   211→      }
+   212→   212→
+   213→   213→      ctx.emit({ type: 'tool_progress', callId, message: 'Running tender extraction for the application...' })
+   214→   214→      const extraction = await runFullExtraction(tenderDocs, (msg) => {
+   215→   215→        ctx.emit({ type: 'tool_progress', callId, message: msg })
+   216→   216→      })
+   217→   217→
+   218→   218→      ctx.emit({ type: 'tool_progress', callId, message: `Drafting application document for ${applicantName}...` })
+   219→   219→      const legacyResult = convertExtractionToLegacy(extraction)
+   220→   220→      const docFilename = `application_doc_${Date.now()}.docx`
+   221→   221→      const docPath = artifactPath(ctx.sessionId, docFilename)
+   222→   222→      await generateApplicationDocument(
+   223→   223→        legacyResult,
+   224→   224→        supportDocs,
+   225→   225→        {
+   226→   226→          applicantName,
+   227→   227→          applicantAddress,
+   228→   228→          applicantContact,
+   229→   229→          tenderTitle: extraction.tenderInfo.title?.value || extraction.tenderTitle || 'Tender',
+   230→   230→          tenderNumber: extraction.tenderInfo.tenderNumber?.value || '',
+   231→   231→          extraInstructions,
+   232→   232→        },
+   233→   233→        docPath
+   234→   234→      )
+   235→   235→      const url = artifactPublicUrl(ctx.sessionId, docFilename)
+   236→   236→      ctx.emit({ type: 'tool_progress', callId, message: 'Application document ready.' })
+   237→   237→      return {
+   238→   238→        summary: `Application document generated for ${applicantName}.`,
+   239→   239→        data: { applicantName, tenderTitle: extraction.tenderTitle },
+   240→   240→        artifact: { type: 'docx', filename: docFilename, url },
+   241→   241→      }
+   242→   242→    },
+   243→   243→  },
+   244→   244→}
+   245→   245→
+   246→   246→// ============================================================================
+   247→   247→// HELPERS
+   248→   248→// ============================================================================
+   249→   249→
+   250→   250→function convertExtractionToLegacy(result: ExtractionResult) {
+   251→   251→  return {
+   252→   252→    tenderTitle: result.tenderTitle,
+   253→   253→    tenderInfo: Object.fromEntries(
+   254→   254→      Object.entries(result.tenderInfo)
+   255→   255→        .filter(([_, v]) => v && typeof v === 'object' && 'value' in v)
+   256→   256→        .map(([k, v]: [string, any]) => [k, v.value])
+   257→   257→    ),
+   258→   258→    submissions: result.submissions.map((b) => ({
+   259→   259→      bidderName: b.bidderName.value,
+   260→   260→      fields: Object.fromEntries(
+   261→   261→        Object.entries(b.fields)
+   262→   262→          .filter(([_, v]) => v && typeof v === 'object' && 'raw' in v)
+   263→   263→          .map(([k, v]: [string, any]) => [k, v.raw])
+   264→   264→      ),
+   265→   265→      sourcePage: b.sourcePage,
+   266→   266→      notes: b.notes,
+   267→   267→    })),
+   268→   268→    keyTerms: result.keyTerms.map((t) => ({
+   269→   269→      term: t.term,
+   270→   270→      detail: t.detail,
+   271→   271→      sourcePage: t.sourcePage,
+   272→   272→    })),
+   273→   273→    overallSummary: result.overallSummary,
+   274→   274→  }
+   275→   275→}
+   276→   276→
+   277→   277→// ============================================================================
+   278→   278→// INTENT CLASSIFICATION (fast, non-streaming)
+   279→   279→// ============================================================================
+   280→   280→
+   281→   281→async function classifyIntent(
+   282→   282→  message: string,
+   283→   283→  docs: AgentDocRef[],
+   284→   284→  history: ChatMessage[]
+   285→   285→): Promise<{ intent: Intent; confidence: number; reasoning: string }> {
+   286→   286→  // Fast heuristics first
+   287→   287→  const lower = message.toLowerCase()
+   288→   288→  const hasDocs = docs.length > 0
+   289→   289→
+   290→   290→  if (!hasDocs) {
+   291→   291→    return { intent: 'chat', confidence: 0.95, reasoning: 'No documents uploaded yet — treating as general chat.' }
+   292→   292→  }
+   293→   293→
+   294→   294→  if (/analy[sz]e|review|extract.*bidder|extract.*submission|tender.*result|who won|rank/.test(lower)) {
+   295→   295→    return {
+   296→   296→      intent: 'analyze',
+   297→   297→      confidence: 0.9,
+   298→   298→      reasoning: 'User is asking for tender analysis or bidder extraction — will run the multi-pass extraction pipeline.',
+   299→   299→    }
+   300→   300→  }
+   301→   301→
+   302→   302→  if (/generate.*doc|application.*doc|bid.*doc|prepare.*application|write.*proposal/.test(lower)) {
+   303→   303→    return {
+   304→   304→      intent: 'generate',
+   305→   305→      confidence: 0.9,
+   306→   306→      reasoning: 'User wants to generate an application/bid document — will run extraction + DOCX generation.',
+   307→   307→    }
+   308→   308→  }
+   309→   309→
+   310→   310→  if (/compare|difference|vs\.?|versus|contrast/.test(lower)) {
+   311→   311→    return {
+   312→   312→      intent: 'compare',
+   313→   313→      confidence: 0.8,
+   314→   314→      reasoning: 'User wants to compare — will search and cross-reference documents.',
+   315→   315→    }
+   316→   316→  }
+   317→   317→
+   318→   318→  if (/extract|find|what.*price|what.*score|list.*bidder|show.*table/.test(lower)) {
+   319→   319→    return {
+   320→   320→      intent: 'extract',
+   321→   321→      confidence: 0.8,
+   322→   322→      reasoning: 'User wants specific information extracted from the documents.',
+   323→   323→    }
+   324→   324→  }
+   325→   325→
+   326→   326→  // Default: chat
+   327→   327→  return {
+   328→   328→    intent: 'chat',
+   329→   329→    confidence: 0.7,
+   330→   330→    reasoning: 'Treating as a conversational question — will answer grounded in documents.',
+   331→   331→  }
+   332→   332→}
+   333→   333→
+   334→   334→// ============================================================================
+   335→   335→// PLANNING (visible thinking)
+   336→   336→// ============================================================================
+   337→   337→
+   338→   338→async function generatePlan(
+   339→   339→  intent: Intent,
+   340→   340→  userMessage: string,
+   341→   341→  docs: AgentDocRef[]
+   342→   342→): Promise<{ thinking: string; steps: PlanStep[] }> {
+   343→   343→  const docSummary = docs
+   344→   344→    .map((d) => `- ${d.filename} (${d.category}, ${d.pageTexts.length} pages)`)
+   345→   345→    .join('\n')
+   346→   346→
+   347→   347→  const prompt = `You are TenetBid AI planning your approach to handle a user request.
+   348→   348→
+   349→   349→Intent: ${intent}
+   350→   350→User request: "${userMessage}"
+   351→   351→
+   352→   352→Available documents:
+   353→   353→${docSummary}
+   354→   354→
+   355→   355→Available tools:
+   356→   356→- search_documents(query): keyword search across docs, returns passages with page refs
+   357→   357→- read_page(docId, page): read a full page
+   358→   358→- extract_tender_analysis(categories): multi-pass extraction of bidders, metadata, terms with confidence
+   359→   359→- generate_excel(sheets, filename, title): custom Excel generation
+   360→   360→- generate_application_doc(applicantName, address, contact, extraInstructions): formal bid document
+   361→   361→
+   362→   362→Think step by step about the best approach. Then output a plan.
+   363→   363→
+   364→   364→Return ONLY JSON:
+   365→   365→{
+   366→   366→  "thinking": "your internal reasoning (2-4 sentences) — what you'll do and why",
+   367→   367→  "steps": [
+   368→   368→    {"id":"s1","description":"human readable step","tool":"tool_name"}
+   369→   369→  ]
+   370→   370→}`
+   371→   371→
+   372→   372→  const response = await chat(
+   373→   373→    [
+   374→   374→      { role: 'system', content: 'You are a planning agent. Return ONLY valid JSON.' },
+   375→   375→      { role: 'user', content: prompt },
+   376→   376→    ],
+   377→   377→    { thinking: true }
+   378→   378→  )
+   379→   379→
+   380→   380→  const parsed = extractJson<any>(response)
+   381→   381→  return {
+   382→   382→    thinking: parsed?.thinking || 'Planning approach...',
+   383→   383→    steps: Array.isArray(parsed?.steps) ? parsed.steps : [],
+   384→   384→  }
+   385→   385→}
+   386→   386→
+   387→   387→// ============================================================================
+   388→   388→// MAIN AGENT LOOP
+   389→   389→// ============================================================================
+   390→   390→
+   391→   391→export async function runAgent(ctx: AgentContext): Promise<void> {
+   392→   392→  const { docs, userMessage, emit } = ctx
+   393→   393→
+   394→   394→  try {
+   395→   395→    // 1. Classify intent
+   396→   396→    emit({ type: 'thinking_start' })
+   397→   397→    emit({ type: 'thinking_delta', content: 'Understanding your request...\n' })
+   398→   398→    const intentResult = await classifyIntent(userMessage, docs, ctx.history)
+   399→   399→    emit({
+   400→   400→      type: 'thinking_delta',
+   401→   401→      content: `Intent: ${intentResult.intent} (confidence ${Math.round(intentResult.confidence * 100)}%)\n${intentResult.reasoning}\n`,
+   402→   402→    })
+   403→   403→    emit({ type: 'thinking_end' })
+   404→   404→    emit({ type: 'intent', intent: intentResult.intent, confidence: intentResult.confidence, reasoning: intentResult.reasoning })
+   405→   405→
+   406→   406→    // 2. For simple chat, skip planning and stream the answer directly
+   407→   407→    if (intentResult.intent === 'chat') {
+   408→   408→      await runChatAnswer(ctx)
+   409→   409→      emit({ type: 'done', intent: 'chat' })
+   410→   410→      return
+   411→   411→    }
+   412→   412→
+   413→   413→    // 3. For complex intents: plan with visible thinking
+   414→   414→    emit({ type: 'thinking_start' })
+   415→   415→    emit({ type: 'thinking_delta', content: 'Planning approach...\n\n' })
+   416→   416→    const plan = await generatePlan(intentResult.intent, userMessage, docs)
+   417→   417→    emit({ type: 'thinking_delta', content: plan.thinking + '\n' })
+   418→   418→    emit({ type: 'thinking_end' })
+   419→   419→
+   420→   420→    // Emit the plan
+   421→   421→    if (plan.steps.length > 0) {
+   422→   422→      emit({ type: 'plan', steps: plan.steps })
+   423→   423→    }
+   424→   424→
+   425→   425→    // 4. Execute each step (tool call)
+   426→   426→    const toolResults: { tool: string; summary: string; data?: any; artifact?: any }[] = []
+   427→   427→    for (const step of plan.steps) {
+   428→   428→      if (!step.tool || !tools[step.tool]) {
+   429→   429→        // Non-tool step — just a description
+   430→   430→        continue
+   431→   431→      }
+   432→   432→      const callId = `${step.id}_${Date.now()}`
+   433→   433→      const tool = tools[step.tool]
+   434→   434→
+   435→   435→      // Derive args based on tool + intent
+   436→   436→      const args = deriveArgs(step.tool, step.description, userMessage, docs, intentResult.intent)
+   437→   437→
+   438→   438→      emit({ type: 'tool_call_start', callId, tool: step.tool, args })
+   439→   439→      emit({ type: 'tool_progress', callId, message: step.description })
+   440→   440→
+   441→   441→      try {
+   442→   442→        const result = await tool.execute(args, ctx, callId)
+   443→   443→        emit({
+   444→   444→          type: 'tool_result',
+   445→   445→          callId,
+   446→   446→          tool: step.tool,
+   447→   447→          summary: result.summary,
+   448→   448→          data: result.data,
+   449→   449→          artifact: result.artifact,
+   450→   450→        })
+   451→   451→        emit({ type: 'tool_call_end', callId, status: 'success' })
+   452→   452→        toolResults.push({ tool: step.tool, ...result })
+   453→   453→      } catch (e: any) {
+   454→   454→        emit({ type: 'tool_call_end', callId, status: 'error', error: e?.message || 'Tool failed' })
+   455→   455→        emit({ type: 'tool_progress', callId, message: `Error: ${e?.message}` })
+   456→   456→      }
+   457→   457→    }
+   458→   458→
+   459→   459→    // 5. Synthesize final answer with streamed markdown
+   460→   460→    emit({ type: 'answer_start' })
+   461→   461→    await runSynthesis(ctx, intentResult.intent, toolResults, plan)
+   462→   462→    emit({ type: 'answer_end' })
+   463→   463→
+   464→   464→    emit({ type: 'done', intent: intentResult.intent })
+   465→   465→  } catch (e: any) {
+   466→   466→    emit({ type: 'error', message: e?.message || 'Agent failed' })
+   467→   467→    emit({ type: 'done', intent: 'chat' })
+   468→   468→  }
+   469→   469→}
+   470→   470→
+   471→   471→/**
+   472→   472→ * Derive tool arguments from the plan step + user message.
+   473→   473→ */
+   474→   474→function deriveArgs(
+   475→   475→  toolName: string,
+   476→   476→  stepDescription: string,
+   477→   477→  userMessage: string,
+   478→   478→  docs: AgentDocRef[],
+   479→   479→  intent: Intent
+   480→   480→): Record<string, any> {
+   481→   481→  switch (toolName) {
+   482→   482→    case 'search_documents':
+   483→   483→      // Extract likely query terms from the user message
+   484→   484→      const stopWords = new Set(['the', 'a', 'an', 'is', 'are', 'what', 'who', 'how', 'show', 'list', 'find', 'please', 'me', 'all', 'and', 'or', 'of', 'in', 'on', 'for', 'to', 'with', 'about', 'tell', 'give'])
+   485→   485→      const query = userMessage
+   486→   486→        .replace(/[^\w\s]/g, ' ')
+   487→   487→        .split(/\s+/)
+   488→   488→        .filter((w) => w.length > 2 && !stopWords.has(w.toLowerCase()))
+   489→   489→        .slice(0, 5)
+   490→   490→        .join(' ')
+   491→   491→      return { query: query || userMessage.slice(0, 50) }
+   492→   492→
+   493→   493→    case 'extract_tender_analysis':
+   494→   494→      return { categories: ['tender', 'submission', 'reference'] }
+   495→   495→
+   496→   496→    case 'generate_application_doc':
+   497→   497→      // Try to extract applicant name from the message
+   498→   498→      const nameMatch = userMessage.match(/(?:for|applicant[:\s]+|company[:\s]+)["']?([A-Z][a-zA-Z\s&.,]+?)(?:["']?[\n.,]|$)/)
+   499→   499→      return {
+   500→   500→        applicantName: nameMatch?.[1]?.trim() || 'Applicant',
+   501→   501→        applicantAddress: '',
+   502→   502→        applicantContact: '',
+   503→   503→        extraInstructions: userMessage,
+   504→   504→      }
+   505→   505→
+   506→   506→    case 'read_page':
+   507→   507→      return { docId: docs[0]?.id || '', page: 1 }
+   508→   508→
+   509→   509→    default:
+   510→   510→      return {}
+   511→   511→  }
+   512→   512→}
+   513→   513→
+   514→   514→/**
+   515→   515→ * Stream a conversational answer (for chat intent).
+   516→   516→ */
+   517→   517→async function runChatAnswer(ctx: AgentContext) {
+   518→   518→  const { docs, history, userMessage, emit } = ctx
+   519→   519→  const docContext = buildDocContext(docs.map((d) => ({ id: d.id, filename: d.filename, pageTexts: d.pageTexts })))
+   520→   520→
+   521→   521→  const messages: ChatMessage[] = [
+   522→   522→    { role: 'system', content: SYSTEM_PROMPT },
+   523→   523→    { role: 'system', content: `Available documents:\n${docContext}` },
+   524→   524→    ...history.slice(-10),
+   525→   525→    { role: 'user', content: userMessage },
+   526→   526→  ]
+   527→   527→
+   528→   528→  emit({ type: 'answer_start' })
+   529→   529→  let full = ''
+   530→   530→  try {
+   531→   531→    for await (const chunk of streamChat(messages, { thinking: false })) {
+   532→   532→      full += chunk
+   533→   533→      emit({ type: 'answer_delta', content: chunk })
+   534→   534→    }
+   535→   535→  } catch (e: any) {
+   536→   536→    emit({ type: 'answer_delta', content: `\n\n*[Error during generation: ${e?.message}]*` })
+   537→   537→  }
+   538→   538→  emit({ type: 'answer_end' })
+   539→   539→
+   540→   540→  // Extract citations
+   541→   541→  const citations = extractCitations(full, docs)
+   542→   542→  if (citations.length) {
+   543→   543→    emit({ type: 'citations', citations })
+   544→   544→  }
+   545→   545→}
+   546→   546→
+   547→   547→/**
+   548→   548→ * Synthesize the final answer based on tool results.
+   549→   549→ * Streams a rich markdown answer summarizing what was found/done.
+   550→   550→ */
+   551→   551→async function runSynthesis(
+   552→   552→  ctx: AgentContext,
+   553→   553→  intent: Intent,
+   554→   554→  toolResults: { tool: string; summary: string; data?: any; artifact?: any }[],
+   555→   555→  plan: { thinking: string; steps: PlanStep[] }
+   556→   556→) {
+   557→   557→  const { docs, history, userMessage, emit } = ctx
+   558→   558→
+   559→   559→  // Build a synthesis prompt from the tool results
+   560→   560→  const toolSummary = toolResults
+   561→   561→    .map((r, i) => `Tool ${i + 1} (${r.tool}):\n  Summary: ${r.summary}\n  Data: ${JSON.stringify(r.data || {}).slice(0, 2000)}`)
+   562→   562→    .join('\n\n')
+   563→   563→
+   564→   564→  const artifacts = toolResults
+   565→   565→    .filter((r) => r.artifact)
+   566→   566→    .map((r) => `- ${r.artifact.type.toUpperCase()}: ${r.artifact.filename} (${r.artifact.url})`)
+   567→   567→    .join('\n')
+   568→   568→
+   569→   569→  // For analyze intent with extraction data, build a rich summary directly from the data
+   570→   570→  const extractionResult = toolResults.find((r) => r.tool === 'extract_tender_analysis')?.data as ExtractionResult | undefined
+   571→   571→
+   572→   572→  if (extractionResult) {
+   573→   573→    // Synthesize directly from structured data — more reliable than re-asking the LLM
+   574→   574→    const md = buildExtractionMarkdown(extractionResult, artifacts)
+   575→   575→    // Stream it in chunks to simulate streaming
+   576→   576→    const chunks = md.match(/.{1,40}/gs) || [md]
+   577→   577→    for (const c of chunks) {
+   578→   578→      emit({ type: 'answer_delta', content: c })
+   579→   579→      await new Promise((r) => setTimeout(r, 8))
+   580→   580→    }
+   581→   581→    return
+   582→   582→  }
+   583→   583→
+   584→   584→  // For other intents, ask the LLM to synthesize
+   585→   585→  const docContext = buildDocContext(docs.map((d) => ({ id: d.id, filename: d.filename, pageTexts: d.pageTexts })))
+   586→   586→  const messages: ChatMessage[] = [
+   587→   587→    {
+   588→   588→      role: 'system',
+   589→   589→      content: `You are TenetBid AI. You just executed a multi-step plan with tool calls. Now synthesize a final answer for the user.
+   590→   590→
+   591→   591→Use Markdown. Be structured: use headings, tables, bullet lists. Always cite page numbers like [p.X] for facts from documents.
+   592→   592→
+   593→   593→If artifacts (Excel/DOCX) were generated, mention them and where to find them.
+   594→   594→
+   595→   595→Tool results:
+   596→   596→${toolSummary || '(no tool calls)'}
+   597→   597→
+   598→   598→${artifacts ? `Generated artifacts:\n${artifacts}` : ''}`,
+   599→   599→    },
+   600→   600→    {
+   601→   601→      role: 'user',
+   602→   602→      content: `Original question: ${userMessage}\n\nDocument context for citation:\n${docContext.slice(0, 6000)}`,
+   603→   603→    },
+   604→   604→  ]
+   605→   605→
+   606→   606→  let full = ''
+   607→   607→  try {
+   608→   608→    for await (const chunk of streamChat(messages, { thinking: false })) {
+   609→   609→      full += chunk
+   610→   610→      emit({ type: 'answer_delta', content: chunk })
+   611→   611→    }
+   612→   612→  } catch (e: any) {
+   613→   613→    emit({ type: 'answer_delta', content: `\n\n*[Error during synthesis: ${e?.message}]*` })
+   614→   614→  }
+   615→   615→}
+   616→   616→
+   617→   617→/**
+   618→   618→ * Build a rich markdown summary directly from the extraction result.
+   619→   619→ * This is more reliable than re-asking the LLM.
+   620→   620→ */
+   621→   621→function buildExtractionMarkdown(result: ExtractionResult, artifacts: string): string {
+   622→   622→  const md: string[] = []
+   623→   623→  const meta = result.tenderInfo
+   624→   624→
+   625→   625→  md.push(`## 📊 Tender Analysis Complete\n`)
+   626→   626→  md.push(`**${result.tenderTitle || meta.title?.value || 'Untitled Tender'}**\n`)
+   627→   627→
+   628→   628→  // Tender info table
+   629→   629→  md.push(`### Tender Information\n`)
+   630→   630→  md.push(`| Field | Value | Source |\n|---|---|---|\n`)
+   631→   631→  if (meta.tenderNumber?.value) md.push(`| Tender Number | ${meta.tenderNumber.value} | — |\n`)
+   632→   632→  if (meta.issuingAuthority?.value) md.push(`| Issuing Authority | ${meta.issuingAuthority.value} | — |\n`)
+   633→   633→  if (meta.publicationDate?.value) md.push(`| Publication Date | ${meta.publicationDate.value} | — |\n`)
+   634→   634→  if (meta.closingDate?.value) md.push(`| Closing Date | ${meta.closingDate.value} | — |\n`)
+   635→   635→  if (meta.estimatedValue?.amount) {
+   636→   636→    md.push(`| Estimated Value | ${meta.estimatedValue.currency} ${meta.estimatedValue.amount.toLocaleString()} | — |\n`)
+   637→   637→  }
+   638→   638→  if (meta.scope?.value) md.push(`| Scope | ${meta.scope.value} | — |\n`)
+   639→   639→  md.push(`\n`)
+   640→   640→
+   641→   641→  // Bidders table
+   642→   642→  if (result.submissions.length > 0) {
+   643→   643→    md.push(`### Bidder Submissions (${result.submissions.length})\n`)
+   644→   644→    md.push(`| # | Bidder | Bid Price | Tech Score | Comm Score | Total | Rank | Compliance | Page | Conf. |\n`)
+   645→   645→    md.push(`|---|---|---|---|---|---|---|---|---|---|\n`)
+   646→   646→    result.submissions.forEach((b, i) => {
+   647→   647→      const f = b.fields
+   648→   648→      const price = f.bidPrice?.amount ? `${f.bidPrice.currency} ${f.bidPrice.amount.toLocaleString()}` : '—'
+   649→   649→      const tech = f.technicalScore?.value !== null && f.technicalScore?.value !== undefined ? `${f.technicalScore.value}${f.technicalScore.max ? '/' + f.technicalScore.max : ''}` : '—'
+   650→   650→      const comm = f.commercialScore?.value !== null && f.commercialScore?.value !== undefined ? `${f.commercialScore.value}${f.commercialScore.max ? '/' + f.commercialScore.max : ''}` : '—'
+   651→   651→      const total = f.totalScore?.value !== null && f.totalScore?.value !== undefined ? `${f.totalScore.value}` : '—'
+   652→   652→      const rank = f.rank?.value ?? '—'
+   653→   653→      const compliance = f.complianceStatus?.value || '—'
+   654→   654→      const conf = `${Math.round(b.overallConfidence * 100)}%`
+   655→   655→      md.push(`| ${i + 1} | **${b.bidderName.value}** | ${price} | ${tech} | ${comm} | ${total} | ${rank} | ${compliance} | p.${b.sourcePage} | ${conf} |\n`)
+   656→   656→    })
+   657→   657→    md.push(`\n`)
+   658→   658→  }
+   659→   659→
+   660→   660→  // Key terms
+   661→   661→  if (result.keyTerms.length > 0) {
+   662→   662→    md.push(`### Key Terms & Requirements (${result.keyTerms.length})\n`)
+   663→   663→    md.push(`| Term | Detail | Category | Page | Conf. |\n|---|---|---|---|---|\n`)
+   664→   664→    result.keyTerms.forEach((t) => {
+   665→   665→      md.push(`| ${t.term} | ${t.detail} | ${t.category} | p.${t.sourcePage} | ${Math.round(t.confidence * 100)}% |\n`)
+   666→   666→    })
+   667→   667→    md.push(`\n`)
+   668→   668→  }
+   669→   669→
+   670→   670→  // Executive summary
+   671→   671→  md.push(`### Executive Summary\n`)
+   672→   672→  md.push(`${result.overallSummary}\n\n`)
+   673→   673→
+   674→   674→  // Extraction quality
+   675→   675→  md.push(`### Extraction Quality\n`)
+   676→   676→  md.push(`- **Average confidence:** ${Math.round(result.extractionMeta.averageConfidence * 100)}%\n`)
+   677→   677→  md.push(`- **Method:** ${result.extractionMeta.method} (${result.extractionMeta.passesCompleted} passes)\n`)
+   678→   678→  md.push(`- **Time:** ${(result.extractionMeta.extractionTimeMs / 1000).toFixed(1)}s\n`)
+   679→   679→  md.push(`- **Cross-references resolved:** ${result.extractionMeta.crossReferencesResolved}\n`)
+   680→   680→  if (result.extractionMeta.gapsDetected.length > 0) {
+   681→   681→    md.push(`- **Gaps detected:**\n`)
+   682→   682→    result.extractionMeta.gapsDetected.slice(0, 8).forEach((g) => md.push(`  - ⚠️ ${g}\n`))
+   683→   683→  }
+   684→   684→  md.push(`\n`)
+   685→   685→
+   686→   686→  // Artifacts
+   687→   687→  if (artifacts) {
+   688→   688→    md.push(`### 📎 Generated Files\n`)
+   689→   689→    md.push(artifacts + '\n')
+   690→   690→    md.push(`Open the **Files** tab on the right to download.\n\n`)
+   691→   691→  }
+   692→   692→
+   693→   693→  md.push(`---\n*Ask me anything about this tender, or request a comparison with another document.*`)
+   694→   694→
+   695→   695→  return md.join('')
+   696→   696→}
+   697→   697→
+   698→   698→function extractCitations(text: string, docs: AgentDocRef[]) {
+   699→   699→  const citations: { docId: string; filename: string; page: string }[] = []
+   700→   700→  const regex = /\[([a-z0-9]+)\s*p\.?\s*([\d,\-\s]+)\]/gi
+   701→   701→  const docMap = new Map(docs.map((d) => [d.id, d.filename]))
+   702→   702→  let match
+   703→   703→  while ((match = regex.exec(text)) !== null) {
+   704→   704→    const docId = match[1]
+   705→   705→    const page = match[2].trim()
+   706→   706→    citations.push({ docId, filename: docMap.get(docId) || docId, page })
+   707→   707→  }
+   708→   708→  // Also match [p.X] style (no docId)
+   709→   709→  const simple = /\[p\.?\s*([\d,\-\s]+)\]/gi
+   710→   710→  while ((match = simple.exec(text)) !== null) {
+   711→   711→    if (docs[0]) {
+   712→   712→      citations.push({ docId: docs[0].id, filename: docs[0].filename, page: match[1].trim() })
+   713→   713→    }
+   714→   714→  }
+   715→   715→  return citations
+   716→   716→}
+   717→   717→

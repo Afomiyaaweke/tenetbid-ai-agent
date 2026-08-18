@@ -15,10 +15,10 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "TenderMind AI — Tender Analysis & Document Preparation",
+  title: "TenetBid AI Agent — Tender Analysis & Document Preparation",
   description: "AI agent that analyzes tender results, extracts bidder submissions, prepares requirement-based documents, and provides API integration.",
-  keywords: ["tender", "procurement", "AI agent", "bid analysis", "document preparation", "API"],
-  authors: [{ name: "TenderMind AI" }],
+  keywords: ["tender", "procurement", "AI agent", "bid analysis", "document preparation", "API", "TenetBid"],
+  authors: [{ name: "TenetBid AI Agent" }],
   icons: {
     icon: "https://z-cdn.chatglm.cn/z-ai/static/logo.svg",
   },

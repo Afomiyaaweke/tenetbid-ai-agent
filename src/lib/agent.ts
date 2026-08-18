@@ -218,7 +218,7 @@ export async function answerWithCitations(
   const response = await chat([
     {
       role: 'system',
-      content: `You are TenderMind AI. Answer the user's question based ONLY on the provided document context. Always cite page numbers in the format [docId p.X] next to factual claims. If the answer is not in the documents, say "I couldn't find this information in the uploaded documents." Be concise and structured (use markdown).`,
+      content: `You are TenetBid AI. Answer the user's question based ONLY on the provided document context. Always cite page numbers in the format [docId p.X] next to factual claims. If the answer is not in the documents, say "I couldn't find this information in the uploaded documents." Be concise and structured (use markdown).`,
     },
     {
       role: 'user',

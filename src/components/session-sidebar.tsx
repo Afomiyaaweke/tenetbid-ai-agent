@@ -23,7 +23,7 @@ export async function createSession(): Promise<SessionSummary> {
   const res = await fetch('/api/sessions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ title: 'New Tender Review' }),
+    body: JSON.stringify({ title: 'New Tender' }),
   })
   const data = await res.json()
   return data.session
@@ -135,8 +135,8 @@ export function SessionSidebar() {
               <Sparkles className="h-4 w-4 text-white" />
             </div>
             <div>
-              <h1 className="text-sm font-bold tracking-tight text-foreground">TenderMind AI</h1>
-              <p className="text-[10px] text-muted-foreground -mt-0.5">Tender Review Agent</p>
+              <h1 className="text-sm font-bold tracking-tight text-foreground">TenetBid AI</h1>
+              <p className="text-[10px] text-muted-foreground -mt-0.5">AI Agent</p>
             </div>
           </div>
           <div className="flex items-center gap-1">
@@ -153,7 +153,7 @@ export function SessionSidebar() {
         </div>
         <Button onClick={handleNew} className="w-full gap-2 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white shadow-sm">
           <Plus className="h-4 w-4" />
-          New Tender Review
+          New Tender
         </Button>
         {/* Search input */}
         {sessions.length > 0 && (

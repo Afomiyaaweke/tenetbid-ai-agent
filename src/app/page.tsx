@@ -26,7 +26,7 @@ export default function Home() {
   useEffect(() => {
     if (!user) {
       // Try loading saved user first
-      const raw = typeof window !== 'undefined' ? localStorage.getItem('tendermind_auth') : null
+      const raw = typeof window !== 'undefined' ? localStorage.getItem('tenetbid_auth') : null
       if (raw) {
         try {
           const saved = JSON.parse(raw)
@@ -35,7 +35,7 @@ export default function Home() {
         } catch {}
       }
       // No saved user — auto-create a demo account to skip landing page
-      signIn('demo@tendermind.ai', 'Demo User')
+      signIn('demo@tenetbid.ai', 'Demo User')
     }
   }, [user, signIn])
 

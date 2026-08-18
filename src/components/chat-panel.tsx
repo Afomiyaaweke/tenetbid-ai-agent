@@ -309,7 +309,7 @@ export function ChatPanel({ onLimitReached }: { onLimitReached?: () => void }) {
               <Brain className="h-8 w-8 text-white" />
             </div>
             <h2 className="text-3xl font-bold tracking-tight text-foreground mb-2">
-              TenderMind AI Agent
+              TenetBid AI Agent
             </h2>
             <p className="text-muted-foreground mb-2">
               A Claude-style agentic system that reasons, calls tools, and extracts tender data with confidence scoring.
@@ -584,7 +584,7 @@ function Header({
           </Button>
         )}
         <div className="min-w-0">
-          <h2 className="text-sm font-semibold truncate text-foreground">{title || 'TenderMind AI Agent'}</h2>
+          <h2 className="text-sm font-semibold truncate text-foreground">{title || 'TenetBid AI Agent'}</h2>
           <p className="text-[10px] text-muted-foreground">Reasoning · Tool use · Schema-driven extraction</p>
         </div>
       </div>

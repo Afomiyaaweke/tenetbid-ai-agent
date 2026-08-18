@@ -7,7 +7,7 @@ import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
 
-const API_KEY = 'tm_demo_key_2025'
+const API_KEY = 'tb_demo_key_2025'
 
 const examples = {
   curl: `# List sessions
@@ -38,9 +38,9 @@ curl -X POST -H "X-API-Key: ${API_KEY}" \\
   -d '{"applicantName":"Acme Ltd"}' \\
   https://your-app.com/api/v1/sessions/SESSION_ID/prepare`,
 
-  javascript: `import { TenderMindClient } from './tendermind-sdk'
+  javascript: `import { TenetBidClient } from './tenetbid-sdk'
 
-const client = new TenderMindClient({
+const client = new TenetBidClient({
   apiKey: '${API_KEY}',
   baseUrl: 'https://your-app.com/api/v1',
 })
@@ -125,7 +125,7 @@ export function ApiDocsModal({ onClose }: { onClose: () => void }) {
             </div>
             <div>
               <h2 className="text-sm font-semibold text-foreground">API Integration Guide</h2>
-              <p className="text-[10px] text-muted-foreground">Integrate TenderMind into your apps</p>
+              <p className="text-[10px] text-muted-foreground">Integrate TenetBid into your apps</p>
             </div>
           </div>
           <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground">
@@ -221,11 +221,11 @@ export function ApiDocsModal({ onClose }: { onClose: () => void }) {
               Drop-in client for Node.js/Bun. Download the SDK file:
             </p>
             <a
-              href="/tendermind-sdk.ts"
+              href="/tenetbid-sdk.ts"
               download
               className="inline-flex items-center gap-1 text-[10px] text-teal-600 hover:text-teal-700 font-medium"
             >
-              <Download className="h-3 w-3" /> tendermind-sdk.ts
+              <Download className="h-3 w-3" /> tenetbid-sdk.ts
             </a>
           </div>
 

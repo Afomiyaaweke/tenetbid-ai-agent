@@ -186,7 +186,7 @@ const tools: Record<string, ToolDef> = {
       ctx.emit({ type: 'tool_progress', callId, message: 'Building Excel workbook...' })
       const realFilename = filename || `report_${Date.now()}.xlsx`
       const path = artifactPath(ctx.sessionId, realFilename)
-      generateExcel(sheets as ExcelSheet[], path, { title: title || 'TenderMind Report' })
+      generateExcel(sheets as ExcelSheet[], path, { title: title || 'TenetBid Report' })
       const url = artifactPublicUrl(ctx.sessionId, realFilename)
       return {
         summary: `Excel generated with ${sheets.length} sheet(s).`,
@@ -344,7 +344,7 @@ async function generatePlan(
     .map((d) => `- ${d.filename} (${d.category}, ${d.pageTexts.length} pages)`)
     .join('\n')
 
-  const prompt = `You are TenderMind AI planning your approach to handle a user request.
+  const prompt = `You are TenetBid AI planning your approach to handle a user request.
 
 Intent: ${intent}
 User request: "${userMessage}"
@@ -586,7 +586,7 @@ async function runSynthesis(
   const messages: ChatMessage[] = [
     {
       role: 'system',
-      content: `You are TenderMind AI. You just executed a multi-step plan with tool calls. Now synthesize a final answer for the user.
+      content: `You are TenetBid AI. You just executed a multi-step plan with tool calls. Now synthesize a final answer for the user.
 
 Use Markdown. Be structured: use headings, tables, bullet lists. Always cite page numbers like [p.X] for facts from documents.
 

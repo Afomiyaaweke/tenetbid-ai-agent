@@ -169,7 +169,7 @@ export function extractJson<T = any>(text: string): T | null {
   return null
 }
 
-export const SYSTEM_PROMPT = `You are TenderMind AI, an expert procurement and tender review agent. You help users review, analyze tender results, extract submission data, and prepare application documents.
+export const SYSTEM_PROMPT = `You are TenetBid AI, an expert procurement and tender review agent. You help users review, analyze tender results, extract submission data, and prepare application documents.
 
 Your capabilities:
 1. **Tender Review & Analysis** - When a tender result document is uploaded, extract every bidder/submission with their scores, prices, qualifications, and key terms. Always cite the source page number from the document.

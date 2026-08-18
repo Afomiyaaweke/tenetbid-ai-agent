@@ -2,14 +2,14 @@ import { NextResponse } from 'next/server'
 
 export async function GET() {
   return NextResponse.json({
-    name: 'TenderMind AI API',
+    name: 'TenetBid AI API',
     version: '1.0.0',
     baseUrl: '/api/v1',
     authentication: {
       type: 'API Key',
       header: 'X-API-Key',
       queryParam: 'api_key',
-      demoKey: 'tm_demo_key_2025',
+      demoKey: 'tb_demo_key_2025',
       note: 'Pass your API key via the X-API-Key header or ?api_key= query parameter',
     },
     endpoints: [
@@ -72,13 +72,13 @@ export async function GET() {
       },
     ],
     exampleUsage: {
-      curl: `curl -H "X-API-Key: tm_demo_key_2025" \\\n  https://your-app.com/api/v1/sessions`,
-      javascript: `const res = await fetch('/api/v1/sessions', {\n  headers: { 'X-API-Key': 'tm_demo_key_2025' }\n})\nconst data = await res.json()`,
-      python: `import requests\nres = requests.get(\n  'https://your-app.com/api/v1/sessions',\n  headers={'X-API-Key': 'tm_demo_key_2025'}\n)`,
+      curl: `curl -H "X-API-Key: tb_demo_key_2025" \\\n  https://your-app.com/api/v1/sessions`,
+      javascript: `const res = await fetch('/api/v1/sessions', {\n  headers: { 'X-API-Key': 'tb_demo_key_2025' }\n})\nconst data = await res.json()`,
+      python: `import requests\nres = requests.get(\n  'https://your-app.com/api/v1/sessions',\n  headers={'X-API-Key': 'tb_demo_key_2025'}\n)`,
     },
     sdk: {
-      typeScript: 'See /tendermind-sdk.ts — drop-in client for Node.js/Bun projects',
-      install: 'Copy the SDK file into your project, then import { TenderMindClient } from "./tendermind-sdk"',
+      typeScript: 'See /tenetbid-sdk.ts — drop-in client for Node.js/Bun projects',
+      install: 'Copy the SDK file into your project, then import { TenetBidClient } from "./tenetbid-sdk"',
     },
   })
 }

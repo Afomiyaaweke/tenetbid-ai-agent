@@ -42,7 +42,7 @@ export function PricingModal() {
           <Badge variant="outline" className="border-orange-500/30 text-orange-300 bg-orange-500/10 mb-3">
             Choose Your Plan
           </Badge>
-          <h2 className="text-2xl font-bold text-white mb-2">Upgrade Your TenderMind</h2>
+          <h2 className="text-2xl font-bold text-white mb-2">Upgrade Your TenetBid</h2>
           <p className="text-sm text-white/50">
             {user?.plan === 'free'
               ? `You've used ${user?.messageCount || 0} of your free messages. Upgrade for unlimited access.`

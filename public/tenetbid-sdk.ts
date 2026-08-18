@@ -1,18 +1,18 @@
 /**
- * TenderMind AI SDK — TypeScript Client
+ * TenetBid AI SDK — TypeScript Client
  *
- * Drop this file into your project to integrate TenderMind AI
+ * Drop this file into your project to integrate TenetBid AI
  * tender analysis and document preparation into any Node.js/Bun app.
  *
  * Installation:
- *   1. Copy this file to your project (e.g., lib/tendermind-sdk.ts)
+ *   1. Copy this file to your project (e.g., lib/tenetbid-sdk.ts)
  *   2. Set your API key:
- *        TENDERMIND_API_KEY=tm_demo_key_2025
+ *        TENETBID_API_KEY=tb_demo_key_2025
  *   3. Import and use:
- *        import { TenderMindClient } from './lib/tendermind-sdk'
+ *        import { TenetBidClient } from './lib/tenetbid-sdk'
  *
  * Example:
- *   const client = new TenderMindClient({ apiKey: 'tm_demo_key_2025' })
+ *   const client = new TenetBidClient({ apiKey: 'tb_demo_key_2025' })
  *   const session = await client.createSession('Bridge Construction Tender')
  *   await client.uploadDocument(session.id, file, 'tender')
  *   const analysis = await client.analyze(session.id)
@@ -21,7 +21,7 @@
  *   console.log(`Compliance doc: ${doc.summary.compliant}/${doc.summary.total} compliant`)
  */
 
-export interface TenderMindConfig {
+export interface TenetBidConfig {
   apiKey: string
   baseUrl?: string
 }
@@ -103,11 +103,11 @@ export interface Artifact {
   createdAt: string
 }
 
-export class TenderMindClient {
+export class TenetBidClient {
   private apiKey: string
   private baseUrl: string
 
-  constructor(config: TenderMindConfig) {
+  constructor(config: TenetBidConfig) {
     this.apiKey = config.apiKey
     this.baseUrl = (config.baseUrl || '/api/v1').replace(/\/$/, '')
   }
@@ -121,7 +121,7 @@ export class TenderMindClient {
     const res = await fetch(url, { ...options, headers })
     if (!res.ok) {
       const error = await res.json().catch(() => ({ error: res.statusText }))
-      throw new Error(`TenderMind API error (${res.status}): ${error.error || error.message || res.statusText}`)
+      throw new Error(`TenetBid API error (${res.status}): ${error.error || error.message || res.statusText}`)
     }
     return res.json()
   }
@@ -252,23 +252,23 @@ export class TenderMindClient {
 /**
  * Convenience: create a client from environment variable.
  *
- *   const client = TenderMindClient.fromEnv()
+ *   const client = fromEnv()
  */
-export function fromEnv(): TenderMindClient {
-  const apiKey = process.env.TENDERMIND_API_KEY
-  if (!apiKey) throw new Error('TENDERMIND_API_KEY environment variable is not set')
-  const baseUrl = process.env.TENDERMIND_BASE_URL || ''
-  return new TenderMindClient({ apiKey, baseUrl: baseUrl ? `${baseUrl}/api/v1` : undefined })
+export function fromEnv(): TenetBidClient {
+  const apiKey = process.env.TENETBID_API_KEY
+  if (!apiKey) throw new Error('TENETBID_API_KEY environment variable is not set')
+  const baseUrl = process.env.TENETBID_BASE_URL || ''
+  return new TenetBidClient({ apiKey, baseUrl: baseUrl ? `${baseUrl}/api/v1` : undefined })
 }
 
 // ============ Usage Example ============
 /*
-import { TenderMindClient } from './tendermind-sdk'
+import { TenetBidClient } from './tenetbid-sdk'
 import fs from 'fs'
 
 async function main() {
-  const client = new TenderMindClient({
-    apiKey: 'tm_demo_key_2025',
+  const client = new TenetBidClient({
+    apiKey: 'tb_demo_key_2025',
     baseUrl: 'https://your-app.com/api/v1',
   })
 

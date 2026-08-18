@@ -40,7 +40,7 @@ export function LandingPage() {
   }
 
   const handleDemo = () => {
-    signIn('demo@tendermind.ai', 'Demo User')
+    signIn('demo@tenetbid.ai', 'Demo User')
   }
 
   return (
@@ -60,7 +60,7 @@ export function LandingPage() {
               <Sparkles className="h-5 w-5 text-white" />
             </div>
             <div>
-              <h1 className="text-lg font-bold tracking-tight">TenderMind</h1>
+              <h1 className="text-lg font-bold tracking-tight">TenetBid</h1>
               <p className="text-[9px] text-white/40 -mt-1">AI Tender Intelligence</p>
             </div>
           </div>
@@ -331,7 +331,7 @@ export function LandingPage() {
             </span>
           </h2>
           <p className="text-white/60 mb-8 max-w-xl mx-auto">
-            Join procurement professionals using TenderMind AI to win more tenders with less effort.
+            Join procurement professionals using TenetBid AI to win more tenders with less effort.
           </p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
             <Button
@@ -362,7 +362,7 @@ export function LandingPage() {
                 <div className="rounded-lg bg-gradient-to-br from-orange-500 to-amber-600 p-1.5">
                   <Sparkles className="h-4 w-4 text-white" />
                 </div>
-                <span className="font-bold">TenderMind</span>
+                <span className="font-bold">TenetBid</span>
               </div>
               <p className="text-xs text-white/40 leading-relaxed">
                 AI-powered tender analysis platform. Transform your procurement workflow.
@@ -389,14 +389,14 @@ export function LandingPage() {
             <div>
               <h4 className="text-xs font-semibold text-white/60 uppercase tracking-wider mb-3">Contact</h4>
               <ul className="space-y-2 text-xs">
-                <li className="text-white/40">hello@tendermind.ai</li>
+                <li className="text-white/40">hello@tenetbid.ai</li>
                 <li className="text-white/40">+1 (555) 010-2030</li>
                 <li className="text-white/40">San Francisco, CA</li>
               </ul>
             </div>
           </div>
           <div className="pt-8 border-t border-white/5 flex flex-col md:flex-row items-center justify-between gap-4">
-            <p className="text-xs text-white/30">© 2025 TenderMind AI. All rights reserved.</p>
+            <p className="text-xs text-white/30">© 2025 TenetBid AI. All rights reserved.</p>
             <div className="flex items-center gap-4">
               <a href="#" className="text-white/30 hover:text-white transition-colors"><Github className="h-4 w-4" /></a>
               <a href="#" className="text-white/30 hover:text-white transition-colors"><Star className="h-4 w-4" /></a>

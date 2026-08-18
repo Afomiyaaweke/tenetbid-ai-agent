@@ -7,10 +7,10 @@ import { NextRequest, NextResponse } from 'next/server'
  *   - Header: X-API-Key: tm_<key>
  *   - Or query param: ?api_key=tm_<key>
  *
- * For demo purposes, the valid key is "tm_demo_key_2025".
+ * For demo purposes, the valid key is "tb_demo_key_2025".
  * In production, store keys in the database and validate against them.
  */
-const DEMO_API_KEY = 'tm_demo_key_2025'
+const DEMO_API_KEY = 'tb_demo_key_2025'
 
 export function getApiKey(req: NextRequest): string | null {
   const headerKey = req.headers.get('x-api-key')
@@ -30,7 +30,7 @@ export function authenticate(req: NextRequest): { ok: true } | { ok: false; resp
         {
           error: 'Authentication required',
           message: 'Provide an API key via the X-API-Key header or ?api_key= query parameter.',
-          hint: 'For demo purposes, use: tm_demo_key_2025',
+          hint: 'For demo purposes, use: tb_demo_key_2025',
           docs: '/api/v1/docs',
         },
         { status: 401 }
@@ -41,7 +41,7 @@ export function authenticate(req: NextRequest): { ok: true } | { ok: false; resp
     return {
       ok: false,
       response: NextResponse.json(
-        { error: 'Invalid API key', hint: 'Demo key: tm_demo_key_2025' },
+        { error: 'Invalid API key', hint: 'Demo key: tb_demo_key_2025' },
         { status: 403 }
       ),
     }

@@ -441,7 +441,7 @@ async function generateRequirementsDocx(
   })
 
   const doc = new Document({
-    creator: 'TenderMind AI',
+    creator: 'TenetBid AI',
     title: `Requirements Compliance — ${tenderTitle}`,
     description: `Tender requirements compliance document prepared by ${applicantName}`,
     sections,

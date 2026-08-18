@@ -17,7 +17,7 @@ export function AuthModal() {
   // Load saved auth on mount
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      const raw = localStorage.getItem('tendermind_auth')
+      const raw = localStorage.getItem('tenetbid_auth')
       if (raw) {
         try {
           const user = JSON.parse(raw)
@@ -41,14 +41,14 @@ export function AuthModal() {
       return
     }
     signIn(email.trim(), name.trim() || undefined)
-    toast.success(authMode === 'signup' ? 'Account created! Welcome to TenderMind.' : 'Welcome back!')
+    toast.success(authMode === 'signup' ? 'Account created! Welcome to TenetBid.' : 'Welcome back!')
     setEmail('')
     setName('')
     setPassword('')
   }
 
   const handleDemo = () => {
-    signIn('demo@tendermind.ai', 'Demo User')
+    signIn('demo@tenetbid.ai', 'Demo User')
     toast.success('Signed in as Demo User')
   }
 
@@ -79,7 +79,7 @@ export function AuthModal() {
           <p className="text-sm text-white/50">
             {authMode === 'signup'
               ? 'Start analyzing tenders with AI — free forever.'
-              : 'Sign in to continue to TenderMind.'}
+              : 'Sign in to continue to TenetBid.'}
           </p>
         </div>
 

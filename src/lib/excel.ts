@@ -20,12 +20,12 @@ export interface ExcelSheet {
 export function generateExcel(
   sheets: ExcelSheet[],
   outputPath: string,
-  meta: { title: string; author?: string } = { title: 'TenderMind Analysis' }
+  meta: { title: string; author?: string } = { title: 'TenetBid Analysis' }
 ): string {
   const wb = XLSX.utils.book_new()
   wb.Props = {
     Title: meta.title,
-    Author: meta.author || 'TenderMind AI',
+    Author: meta.author || 'TenetBid AI',
     CreatedDate: new Date(),
   }
 

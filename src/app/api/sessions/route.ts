@@ -21,7 +21,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}))
-  const title = body.title || 'New Tender Review'
+  const title = body.title || 'New Tender'
   const session = await db.session.create({
     data: { title },
     select: {

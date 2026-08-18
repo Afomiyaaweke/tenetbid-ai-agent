@@ -372,7 +372,7 @@ export async function generateApplicationDoc(
   })
 
   const doc = new Document({
-    creator: 'TenderMind AI',
+    creator: 'TenetBid AI',
     title: data.title,
     description: `Application document for ${data.tenderTitle}`,
     sections,

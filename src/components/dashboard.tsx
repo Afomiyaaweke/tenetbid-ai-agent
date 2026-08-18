@@ -139,7 +139,7 @@ export function Dashboard({ onClose }: { onClose: () => void }) {
             </div>
             <div>
               <h2 className="text-lg font-bold text-foreground">Dashboard</h2>
-              <p className="text-xs text-muted-foreground">TenderMind AI insights overview</p>
+              <p className="text-xs text-muted-foreground">TenetBid AI insights overview</p>
             </div>
           </div>
           <button

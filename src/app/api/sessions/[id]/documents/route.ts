@@ -76,7 +76,7 @@ export async function POST(
   }
 
   // Update session title if it's still default
-  if (session.title === 'New Tender Review' && created.length > 0) {
+  if (session.title === 'New Tender' && created.length > 0) {
     const firstTender = created.find((d: any) => d.category === 'tender')
     if (firstTender) {
       const title = `Review: ${firstTender.filename.replace(/\.[^.]+$/, '').slice(0, 50)}`

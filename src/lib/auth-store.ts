@@ -34,7 +34,7 @@ interface AuthState {
 
 const FREE_TIER_LIMIT = 10
 
-const STORAGE_KEY = 'tendermind_auth'
+const STORAGE_KEY = 'tenetbid_auth'
 
 function loadUser(): User | null {
   if (typeof window === 'undefined') return null

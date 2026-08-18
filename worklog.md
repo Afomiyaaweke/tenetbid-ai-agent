@@ -574,3 +574,54 @@ Unresolved Issues / Risks:
 - No rate limiting on public API
 - SDK file is static (not an npm package) — users download and import manually
 - Next steps: add real API key management UI, Stripe payment for API usage, npm package for SDK, webhook support for async analysis
+
+---
+Task ID: 15
+Agent: Main (Z.ai Code)
+Task: Rename app to "TenetBid AI Agent", clean database/chat history, change default session title to "New Tender"
+
+Work Log:
+- **Database Cleanup** (`scripts/clean-db.ts`):
+  - Created and ran a cleanup script that deletes ALL sessions, messages, analyses, artifacts, and documents from the database
+  - Also cleans up uploaded files (uploads/sessions/*) and generated artifacts (public/generated/*) from disk
+  - Result: 13 sessions, 18 messages, 10 analyses, 10 artifacts, 6 documents deleted; 5 session directories removed
+  - Database is now completely empty (0 sessions)
+- **App Rename: TenderMind → TenetBid AI Agent**:
+  - Bulk find-and-replace across all source files (17 files updated)
+  - "TenderMind AI" → "TenetBid AI Agent"
+  - "TenderMind" → "TenetBid"
+  - "tendermind_auth" → "tenetbid_auth" (localStorage key)
+  - "tendermind-sdk" → "tenetbid-sdk" (SDK filename)
+  - "tm_demo_key_2025" → "tb_demo_key_2025" (API demo key)
+  - "TENDERMIND_API_KEY" → "TENETBID_API_KEY" (env var)
+  - "TenderMindClient" → "TenetBidClient" (SDK class name)
+  - "demo@tendermind.ai" → "demo@tenetbid.ai" (email)
+  - "Tender Review Agent" → "AI Agent" (sidebar subtitle)
+  - Updated metadata title to "TenetBid AI Agent — Tender Analysis & Document Preparation"
+- **Default Session Title Change**:
+  - Changed from "New Tender Review" to "New Tender" across:
+    - Session creation API (both internal /api/sessions and public /api/v1/sessions)
+    - Sidebar "New Tender" button
+    - Chat panel "New Tender" quick action
+- **SDK File Rename**:
+  - Renamed `public/tendermind-sdk.ts` → `public/tenetbid-sdk.ts`
+  - Updated download link in API docs modal
+  - Updated import references in code examples
+
+Stage Summary:
+- ✅ Database cleaned: 0 sessions (was 13), 0 messages (was 18), 0 artifacts (was 10)
+- ✅ App renamed: "TenetBid AI Agent" in sidebar brand, welcome screen, page title, metadata
+- ✅ Default session title: "New Tender" (not "New Tender Review")
+- ✅ New session creates clean with 0 docs, 0 messages
+- ✅ API branding: "TenetBid AI API" with demo key `tb_demo_key_2025`
+- ✅ SDK: `tenetbid-sdk.ts` with `TenetBidClient` class
+- ✅ No old "TenderMind" references remain (verified via grep)
+- ✅ No console errors, ESLint passes, server stable
+- ✅ localStorage key changed to `tenetbid_auth` (old `tendermind_auth` key won't be found, so users get a fresh demo account)
+
+Current Project Status:
+- TenetBid AI Agent is a clean, fresh tender analysis platform:
+  - Empty database (no old test sessions or chat history)
+  - Renamed from "TenderMind" to "TenetBid AI Agent" everywhere
+  - Default sessions titled "New Tender"
+  - All features preserved: Claude-style agent, multi-pass extraction, requirements doc preparation, public REST API, TypeScript SDK, subscription system, dark mode, charts, document viewer, comparison

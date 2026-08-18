@@ -5,12 +5,13 @@ import { useAppStore, SessionSummary } from '@/lib/store'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { Plus, MessageSquare, Trash2, FileStack, Sparkles, X, Search, Activity, Pencil } from 'lucide-react'
+import { Plus, MessageSquare, Trash2, FileStack, Sparkles, X, Search, Activity, Pencil, Code2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { formatDistanceToNow } from 'date-fns'
 import { ThemeToggle } from './theme-toggle'
 import { Dashboard } from './dashboard'
 import { UserMenu } from './user-menu'
+import { ApiDocsModal } from './api-docs-modal'
 
 async function fetchSessions() {
   const res = await fetch('/api/sessions?limit=100')
@@ -51,6 +52,7 @@ export function SessionSidebar() {
 
   const [searchQuery, setSearchQuery] = useState('')
   const [showDashboard, setShowDashboard] = useState(false)
+  const [showApiDocs, setShowApiDocs] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editTitle, setEditTitle] = useState('')
 
@@ -274,19 +276,31 @@ export function SessionSidebar() {
 
       {/* Footer */}
       <div className="p-3 border-t border-border space-y-2">
-        <Button
-          variant="outline"
-          size="sm"
-          className="w-full gap-1.5 h-7 text-xs"
-          onClick={() => setShowDashboard(true)}
-        >
-          <Activity className="h-3 w-3" />
-          View Dashboard
-        </Button>
+        <div className="flex gap-1.5">
+          <Button
+            variant="outline"
+            size="sm"
+            className="flex-1 gap-1.5 h-7 text-xs"
+            onClick={() => setShowDashboard(true)}
+          >
+            <Activity className="h-3 w-3" />
+            Dashboard
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="flex-1 gap-1.5 h-7 text-xs"
+            onClick={() => setShowApiDocs(true)}
+          >
+            <Code2 className="h-3 w-3" />
+            API
+          </Button>
+        </div>
         <UserMenu />
       </div>
 
       {showDashboard && <Dashboard onClose={() => setShowDashboard(false)} />}
+      {showApiDocs && <ApiDocsModal onClose={() => setShowApiDocs(false)} />}
     </aside>
   )
 }

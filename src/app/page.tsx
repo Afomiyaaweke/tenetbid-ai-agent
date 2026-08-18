@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from 'react'
 import { useAuthStore } from '@/lib/auth-store'
-import { LandingPage } from '@/components/landing-page'
 import { AuthModal } from '@/components/auth-modal'
 import { PricingModal } from '@/components/pricing-modal'
 import { SubscriptionGate } from '@/components/subscription-gate'
@@ -13,7 +12,7 @@ import { DocumentViewer } from '@/components/document-viewer'
 import { useAppStore } from '@/lib/store'
 
 export default function Home() {
-  const { user, view } = useAuthStore()
+  const { user, signIn } = useAuthStore()
   const [showGate, setShowGate] = useState(false)
 
   const sidebarOpen = useAppStore((s) => s.sidebarOpen)
@@ -22,6 +21,23 @@ export default function Home() {
   const closeDocViewer = useAppStore((s) => s.closeDocViewer)
   const openDocViewer = useAppStore((s) => s.openDocViewer)
   const currentSession = useAppStore((s) => s.currentSession)
+
+  // Auto-sign-in as demo user if no user (landing page removed — go straight to app)
+  useEffect(() => {
+    if (!user) {
+      // Try loading saved user first
+      const raw = typeof window !== 'undefined' ? localStorage.getItem('tendermind_auth') : null
+      if (raw) {
+        try {
+          const saved = JSON.parse(raw)
+          useAuthStore.setState({ user: saved, view: 'app' })
+          return
+        } catch {}
+      }
+      // No saved user — auto-create a demo account to skip landing page
+      signIn('demo@tendermind.ai', 'Demo User')
+    }
+  }, [user, signIn])
 
   // Listen for custom events from citation badges
   useEffect(() => {
@@ -35,18 +51,7 @@ export default function Home() {
     return () => window.removeEventListener('open-doc-viewer', handler)
   }, [openDocViewer])
 
-  // Show landing page if not signed in
-  if (!user || view === 'landing') {
-    return (
-      <>
-        <LandingPage />
-        <AuthModal />
-        <PricingModal />
-      </>
-    )
-  }
-
-  // Show the app
+  // Show app directly (landing page removed)
   return (
     <>
       <div className="h-screen w-screen flex overflow-hidden bg-background text-foreground">
@@ -64,6 +69,7 @@ export default function Home() {
         )}
       </div>
       <PricingModal />
+      <AuthModal />
       {showGate && <SubscriptionGate onClose={() => setShowGate(false)} />}
     </>
   )

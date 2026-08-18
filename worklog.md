@@ -491,3 +491,86 @@ Unresolved Issues / Risks:
 - Free tier message limit resets only on manual upgrade (no monthly reset logic)
 - No real payment integration (Stripe, etc.) — upgrades are instant and free
 - Next steps: add real auth (NextAuth.js), Stripe payment integration, monthly usage reset, team collaboration for Enterprise
+
+---
+Task ID: 14
+Agent: Main (Z.ai Code)
+Task: Remove landing page, add tender requirements document preparation, add public REST API + SDK for external integration
+
+Work Log:
+- **Removed Landing Page** (updated `src/app/page.tsx`):
+  - Removed LandingPage component — app now loads directly into the workspace
+  - Auto-sign-in as demo user if no saved auth (skips landing/auth flow)
+  - Still loads saved user from localStorage if present
+  - AuthModal and PricingModal kept as optional overlays
+  - Updated layout.tsx metadata to reflect "Tender Analysis & Document Preparation"
+- **New Feature: Tender Requirements Document Preparation** (`src/app/api/sessions/[id]/prepare-doc/route.ts`):
+  - POST endpoint that extracts ALL tender requirements (technical, financial, legal, timeline, compliance)
+  - For each requirement, generates a compliance response grounded in the applicant's supporting documents
+  - Assigns compliance status: compliant / partial / non-compliant / not-applicable
+  - Cites evidence from supporting docs with page references
+  - Generates a structured DOCX with: cover page, executive summary, compliance summary table (count/percentage), full requirements compliance matrix (7 columns: ID, Category, Requirement, Detail, Our Response, Status, Page), supporting evidence section, compliance gaps & mitigation section, declaration with signature
+  - Color-coded status (green=compliant, amber=partial, red=non-compliant)
+  - Returns summary: total/compliant/partial/nonCompliant counts + download URL
+  - Verified: 8 requirements extracted, 7 compliant, 1 partial, DOCX generated and downloadable
+- **New Feature: Prepare Doc UI** (updated `src/components/analysis-panel.tsx`):
+  - Amber-themed "Prepare Requirements Compliance Doc" card in the Files tab
+  - Applicant name + extra instructions inputs
+  - "Prepare Compliance Doc" button with amber gradient
+  - Toast shows compliance summary on success ("Requirements doc prepared! 7/8 compliant")
+- **New Feature: Public REST API** (`/api/v1/*` with API key authentication):
+  - `src/lib/api-auth.ts` — API key auth helper (X-API-Key header or ?api_key= query param)
+  - Demo key: `tm_demo_key_2025`
+  - Routes:
+    - GET/POST `/api/v1/sessions` — list/create sessions
+    - GET/DELETE `/api/v1/sessions/{id}` — get/delete session
+    - GET/POST `/api/v1/sessions/{id}/documents` — list/upload documents (multipart)
+    - POST `/api/v1/sessions/{id}/analyze` — run AI tender analysis
+    - POST `/api/v1/sessions/{id}/prepare` — prepare requirements compliance doc
+    - GET `/api/v1/sessions/{id}/artifacts` — list generated artifacts
+    - GET `/api/v1/docs` — JSON API documentation
+  - All routes return 401 without API key, 403 with invalid key, 200 with valid key
+  - Verified: full integration flow (create → upload → analyze → prepare) works via curl
+- **New Feature: TypeScript SDK** (`public/tendermind-sdk.ts`):
+  - Drop-in client for Node.js/Bun projects
+  - `TenderMindClient` class with methods: listSessions, createSession, getSession, deleteSession, listDocuments, uploadDocument, analyze, prepareRequirementsDoc, listArtifacts, downloadArtifact
+  - Handles both browser File and Node Buffer upload
+  - `fromEnv()` helper for env-var-based config
+  - Full usage example in comments
+  - Downloadable at `/tendermind-sdk.ts` (HTTP 200)
+- **New Feature: API Integration Guide Modal** (`src/components/api-docs-modal.tsx`):
+  - Modal accessible via "API" button in sidebar footer
+  - Shows API key, all 9 endpoints with method/path/description
+  - Code examples in 3 languages: JavaScript/TypeScript, Python, cURL (tabbed)
+  - Copy-to-clipboard button
+  - Link to download the TypeScript SDK
+  - Link to full JSON API docs at `/api/v1/docs`
+- **Sidebar Update** (updated `src/components/session-sidebar.tsx`):
+  - Footer now has two buttons side-by-side: "Dashboard" and "API"
+  - Both open their respective modals
+
+Stage Summary:
+- ✅ Landing page removed: app loads directly into workspace (verified via agent-browser)
+- ✅ Requirements doc preparation verified: 8 requirements extracted, 7 compliant, 1 partial, DOCX downloadable
+- ✅ Public API verified: full flow (create session → upload → analyze → prepare) works via curl with API key auth
+  - 401 without key, 403 wrong key, 200 valid key
+  - 9 endpoints documented at /api/v1/docs
+- ✅ TypeScript SDK verified: downloadable at /tendermind-sdk.ts (HTTP 200)
+- ✅ API docs modal verified: shows key, endpoints, code examples in 3 languages, SDK download link
+- ✅ VLM confirmed: "Prepare Requirements Compliance Doc" card with amber theme visible in Files tab
+- ✅ No console errors, ESLint passes, server stable
+
+Current Project Status:
+- TenderMind AI is now a full tender analysis platform with:
+  - Direct-to-app loading (no landing page)
+  - Tender requirements extraction + compliance matrix document generation (DOCX)
+  - Public REST API with API key auth for external integration
+  - TypeScript SDK for drop-in integration
+  - API docs modal with code examples
+  - All existing features: Claude-style agent, multi-pass extraction, charts, document viewer, comparison, subscription gating
+
+Unresolved Issues / Risks:
+- API key is hardcoded (demo only) — production needs database-stored keys with proper auth
+- No rate limiting on public API
+- SDK file is static (not an npm package) — users download and import manually
+- Next steps: add real API key management UI, Stripe payment for API usage, npm package for SDK, webhook support for async analysis

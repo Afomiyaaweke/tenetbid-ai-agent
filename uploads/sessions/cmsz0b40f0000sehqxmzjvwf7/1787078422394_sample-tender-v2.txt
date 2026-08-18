@@ -1,0 +1,28 @@
+TENDER RESULT NOTICE
+Tender Number: TND-2025-0102
+Title: Supply of Medical Equipment for Regional Hospital
+Issuing Authority: Ministry of Health
+Estimated Value: USD 3,200,000
+
+=== Page 1: Requirements ===
+1. Performance Bond: 10% of contract value
+2. Warranty Period: Minimum 5 years
+3. ISO 13485 Certification: Mandatory
+4. Local Content: Minimum 25% local labor
+5. Delivery Time: 6 months from contract signing
+6. Payment Terms: 30% advance, 60% on delivery, 10% on installation
+7. Insurance: Comprehensive coverage required
+8. Training: On-site training for hospital staff required
+
+=== Page 2: Bidder Submissions ===
+1. MedEquip Solutions
+   - Bid Price: USD 2,850,000
+   - Total Score: 88/100
+   - Rank: 1
+   - Compliance: Fully Compliant
+
+2. HealthTech Industries
+   - Bid Price: USD 3,100,000
+   - Total Score: 82/100
+   - Rank: 2
+   - Compliance: Fully Compliant

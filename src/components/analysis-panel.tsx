@@ -26,6 +26,8 @@ import {
   Sparkles,
   Loader2,
   Trash2,
+  ClipboardCheck,
+  Code2,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
@@ -43,6 +45,7 @@ export function AnalysisPanel() {
 
   const [analyzing, setAnalyzing] = useState(false)
   const [generating, setGenerating] = useState(false)
+  const [preparing, setPreparing] = useState(false)
   const [applicantName, setApplicantName] = useState('')
   const [applicantAddress, setApplicantAddress] = useState('')
   const [applicantContact, setApplicantContact] = useState('')
@@ -132,6 +135,37 @@ export function AnalysisPanel() {
       toast.error(`Generation failed: ${e?.message}`)
     } finally {
       setGenerating(false)
+    }
+  }
+
+  const handlePrepareDoc = async () => {
+    if (!applicantName.trim()) {
+      toast.error('Please enter applicant name')
+      return
+    }
+    setPreparing(true)
+    try {
+      const res = await fetch(`/api/sessions/${currentSession.id}/prepare-doc`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          applicantName,
+          applicantAddress,
+          applicantContact,
+          extraInstructions,
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Preparation failed')
+      const updated = await fetchSession(currentSession.id)
+      setCurrentSession(updated)
+      setRightPanelTab('artifacts')
+      const s = data.summary
+      toast.success(`Requirements doc prepared! ${s.compliant}/${s.total} compliant`)
+    } catch (e: any) {
+      toast.error(`Preparation failed: ${e?.message}`)
+    } finally {
+      setPreparing(false)
     }
   }
 
@@ -259,6 +293,46 @@ export function AnalysisPanel() {
         <TabsContent value="artifacts" className="flex-1 mt-0 data-[state=active]:flex flex-col">
           <ScrollArea className="flex-1">
             <div className="p-3 space-y-3">
+              {/* Requirements Document Preparation */}
+              <div className="rounded-lg border border-amber-200 dark:border-amber-800/40 bg-amber-50/50 dark:bg-amber-950/20 p-3">
+                <div className="flex items-center gap-2 mb-2">
+                  <ClipboardCheck className="h-4 w-4 text-amber-600" />
+                  <p className="text-xs font-semibold text-foreground">Prepare Requirements Compliance Doc</p>
+                </div>
+                <p className="text-[10px] text-muted-foreground mb-3">
+                  Extracts every tender requirement and generates a compliance matrix with your responses, evidence, and gaps.
+                </p>
+                <div className="space-y-2">
+                  <div>
+                    <Label className="text-[10px] text-muted-foreground">Applicant / Company Name *</Label>
+                    <Input
+                      value={applicantName}
+                      onChange={(e) => setApplicantName(e.target.value)}
+                      placeholder="e.g. Acme Construction Ltd."
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-[10px] text-muted-foreground">Extra instructions (optional)</Label>
+                    <Textarea
+                      value={extraInstructions}
+                      onChange={(e) => setExtraInstructions(e.target.value)}
+                      placeholder="e.g. emphasize our ISO 9001 certification"
+                      className="text-xs min-h-[50px]"
+                      rows={2}
+                    />
+                  </div>
+                  <Button
+                    onClick={handlePrepareDoc}
+                    disabled={preparing || !applicantName.trim()}
+                    className="w-full gap-1.5 bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-700 hover:to-orange-700 text-white h-8 text-xs"
+                  >
+                    {preparing ? <Loader2 className="h-3 w-3 animate-spin" /> : <ClipboardCheck className="h-3 w-3" />}
+                    {preparing ? 'Preparing...' : 'Prepare Compliance Doc'}
+                  </Button>
+                </div>
+              </div>
+
               {/* Application doc generator form */}
               <div className="rounded-lg border border-border bg-muted/30 p-3">
                 <div className="flex items-center gap-2 mb-2">
